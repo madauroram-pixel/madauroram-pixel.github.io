@@ -15,7 +15,7 @@ const pick = (len, not) => {
  * Bölümün arkasında yavaşça değişen, bulanık fotoğraf katmanı.
  * Fotoğraflar rastgele sırayla geliyor, her açılışta farklı.
  */
-export default function Backdrop({ images = wallpapers, interval = 9000, blur = 26, dim = 0.34 }) {
+export default function Backdrop({ images = wallpapers, interval = 4000, blur = 2, dim = 0.5 }) {
   const [i, setI] = useState(() => (Math.random() * images.length) | 0)
 
   useEffect(() => {

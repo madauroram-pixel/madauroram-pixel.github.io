@@ -103,7 +103,7 @@ export function Counter() {
 
   return (
     <section className="chapter counter" id="sayac">
-      <Backdrop blur={22} dim={0.36} interval={8000} />
+      <Backdrop blur={2} dim={0.5} interval={4000} />
       <Petals count={14} speed={0.6} />
       <Reveal>
         <p className="eyebrow">Bugüne kadar</p>
@@ -207,7 +207,7 @@ export function Gallery() {
 export function Notes() {
   return (
     <section className="chapter notes" id="notlar">
-      <Backdrop blur={30} dim={0.2} interval={10000} />
+      <Backdrop blur={2} dim={0.5} interval={4000} />
       <Reveal>
         <p className="eyebrow">Sürekli söylediklerim</p>
         <h2 className="title" style={{ textAlign: 'center' }}>
@@ -242,7 +242,7 @@ export function MazeChapter() {
 
   return (
     <section className="chapter maze-ch" id="labirent">
-      <Backdrop blur={34} dim={0.16} interval={11000} />
+      <Backdrop blur={2} dim={0.5} interval={4000} />
       <Petals count={10} burst={burst} speed={0.5} />
       <Reveal>
         <p className="eyebrow">Küçük bir oyun</p>
@@ -265,7 +265,7 @@ export function MazeChapter() {
 export function Quotes() {
   return (
     <section className="chapter quotes" id="alintilar">
-      <Backdrop blur={28} dim={0.24} interval={9500} />
+      <Backdrop blur={2} dim={0.5} interval={4000} />
       <Reveal>
         <p className="eyebrow">Senin kaydettiklerin</p>
         <h2 className="title" style={{ textAlign: 'center' }}>
@@ -311,7 +311,7 @@ export function Letter() {
 
   return (
     <section className="chapter letter-ch" id="mektup">
-      <Backdrop blur={38} dim={0.18} interval={12000} />
+      <Backdrop blur={2} dim={0.5} interval={4000} />
       <Petals count={12} speed={0.5} />
       <AnimatePresence mode="wait">
         {!open ? (
@@ -438,6 +438,7 @@ export function Finale() {
 
   return (
     <section className="chapter finale" id="final">
+      <Backdrop blur={2} dim={0.5} interval={4000} />
       <Petals count={26} burst={burst} />
       <Reveal>
         <p className="eyebrow">Ve son olarak</p>
@@ -447,8 +448,7 @@ export function Finale() {
           seviyorum
         </h2>
         <p className="lead" style={{ margin: '1.2rem auto 0', textAlign: 'center' }}>
-          {HER_NAME}, sen benim her şeyimsin. Ne yazık ki artık benden kaçamazsın
-          muahahahaha.
+          {HER_NAME}, sen benim her şeyimsin. ve her zaman yanında olacağım.
         </p>
       </Reveal>
 
@@ -456,7 +456,7 @@ export function Finale() {
         <button className="hearts-btn" onClick={() => setBurst((b) => b + 1)}>
           bana bir daha söyle
         </button>
-        <p className="foot">4 ay · daha çok var</p>
+        <p className="foot">4 ay, ve daha nice aylara, yıllara</p>
       </Reveal>
     </section>
   )
