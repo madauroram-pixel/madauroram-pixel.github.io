@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
 import { wallpapers } from '../lib/images'
 
 const pick = (len, not) => {
@@ -13,37 +12,92 @@ const pick = (len, not) => {
 
 /**
  * Bölümün arkasında yavaşça değişen, bulanık fotoğraf katmanı.
- * Fotoğraflar rastgele sırayla geliyor, her açılışta farklı.
+ * İki katmanlı (Base & Fade) yapıyla her zaman altta bir resim kalır,
+ * yeni resim üstte yumuşakça belirir ve hiçbir zaman boşluk/siyahlık oluşmaz.
  */
-export default function Backdrop({ images = wallpapers, interval = 4000, blur = 2, dim = 0.5 }) {
-  const [i, setI] = useState(() => (Math.random() * images.length) | 0)
+export default function Backdrop({ images = wallpapers, interval = 5000, blur = 2, dim = 0.5 }) {
+  const [currIndex, setCurrIndex] = useState(() => (Math.random() * images.length) | 0)
+  const [prevIndex, setPrevIndex] = useState(currIndex)
+  const [isFading, setIsFading] = useState(false)
+  const timeoutRef = useRef(null)
 
   useEffect(() => {
     if (images.length < 2) return
-    const id = setInterval(() => setI((v) => pick(images.length, v)), interval)
-    return () => clearInterval(id)
+    const id = setInterval(() => {
+      setCurrIndex((oldIndex) => {
+        const nextIndex = pick(images.length, oldIndex)
+        setPrevIndex(oldIndex)
+        setIsFading(false)
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setIsFading(true)
+          })
+        })
+
+        clearTimeout(timeoutRef.current)
+        timeoutRef.current = setTimeout(() => {
+          setPrevIndex(nextIndex)
+          setIsFading(false)
+        }, 2300)
+
+        return nextIndex
+      })
+    }, interval)
+
+    return () => {
+      clearInterval(id)
+      clearTimeout(timeoutRef.current)
+    }
   }, [images.length, interval])
 
   if (!images.length) return null
 
+  const prevUrl = images[prevIndex]?.url
+  const currUrl = images[currIndex]?.url
+
   return (
     <div className="backdrop" aria-hidden="true">
-      <AnimatePresence initial={false}>
-        <motion.img
-          key={images[i].url}
-          src={images[i].url}
+      {/* Taban Katmanı: Eski resim tam opaklıkta altta sabit kalır */}
+      {prevUrl && (
+        <img
+          src={prevUrl}
           alt=""
           decoding="async"
-          // ölçek hep 1'in üstünde kalsın ki bulanıklık kenarlarda boşluk açmasın
-          initial={{ opacity: 0, scale: 1.26 }}
-          animate={{ opacity: dim, scale: 1.1 }}
-          // exit sırasında eski resim tam opaklıkta kalır, yeni resim üstünde netleşir;
-          // böylece arada siyahlık/kararma veya parlaklık düşüşü yaşanmaz.
-          exit={{ opacity: dim, transition: { duration: 2.4 } }}
-          transition={{ opacity: { duration: 2.4, ease: 'easeInOut' }, scale: { duration: 11, ease: 'linear' } }}
-          style={{ filter: `blur(${blur}px)` }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: dim,
+            filter: `blur(${blur}px)`,
+            transform: 'scale(1.1)',
+          }}
         />
-      </AnimatePresence>
+      )}
+
+      {/* Geçiş Katmanı: Yeni resim üstte 0'dan 'dim' opaklığına yumuşakça geçer */}
+      {currUrl && currIndex !== prevIndex && (
+        <img
+          src={currUrl}
+          alt=""
+          decoding="async"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: isFading ? dim : 0,
+            filter: `blur(${blur}px)`,
+            transform: 'scale(1.1)',
+            transition: 'opacity 2.2s ease-in-out',
+            willChange: 'opacity',
+          }}
+        />
+      )}
+
       <div className="backdrop-veil" />
     </div>
   )

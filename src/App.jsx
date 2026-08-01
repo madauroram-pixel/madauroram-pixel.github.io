@@ -48,7 +48,7 @@ export default function App() {
           if (i !== -1) setActive(i)
         })
       },
-      { root: deck.current, threshold: 0.3 }
+      { root: null, threshold: 0.3 }
     )
     sections.forEach((s) => io.observe(s))
     return () => io.disconnect()
