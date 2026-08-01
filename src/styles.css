@@ -60,11 +60,9 @@ img {
   height: 100dvh;
   overflow-y: auto;
   overflow-x: hidden;
-  /* proximity: bir bölüm ekrandan uzunsa (notlar gibi) içinde rahat
-     kaydırılsın, kısa bölümlerde yine tam oturarak dursun. */
-  scroll-snap-type: y proximity;
   scroll-behavior: smooth;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 .deck::-webkit-scrollbar {
   display: none;
@@ -73,13 +71,12 @@ img {
 .chapter {
   position: relative;
   min-height: 100dvh;
-  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: clamp(1.5rem, 5vw, 4rem) clamp(1.1rem, 4vw, 3rem);
-  overflow: hidden;
+  padding: clamp(2rem, 6vw, 4rem) clamp(1.1rem, 4vw, 3rem);
+  overflow-x: hidden;
   isolation: isolate;
 }
 
@@ -355,7 +352,6 @@ img {
   width: 100%;
   overflow-x: auto;
   padding: 1.2rem 0.2rem 1.6rem;
-  scroll-snap-type: x mandatory;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -606,8 +602,8 @@ img {
   overflow-x: auto;
   width: 100%;
   padding: 1.2rem 0.2rem;
-  scroll-snap-type: x mandatory;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 .quote-rail::-webkit-scrollbar {
   display: none;
@@ -795,6 +791,22 @@ img {
   letter-spacing: 0.18em;
   text-transform: uppercase;
   opacity: 0.45;
+}
+
+@media (max-width: 640px) {
+  .chapter {
+    min-height: max(100dvh, min-content);
+    padding-top: max(3.5rem, 8vh);
+    padding-bottom: max(3.5rem, 8vh);
+  }
+
+  .scroll-cue {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    margin-top: 2rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
