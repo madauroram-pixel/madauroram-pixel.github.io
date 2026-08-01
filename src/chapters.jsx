@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Petals from './components/Petals'
+import Backdrop from './components/Backdrop'
 import Maze from './components/Maze'
-import { carnations, flowers, quoteImages, wallpapers } from './lib/images'
+import { carnations, flowers, quoteImages } from './lib/images'
 import { CARNATION_LINES, HER_QUOTES, LETTER, LETTER_CLOSING, NOTES, VERSES } from './data/content'
 import { HER_NAME, MONTHS, START_DATE } from './config'
-import { disDis } from './lib/sound'
 
 const fadeUp = {
   hidden: { opacity: 0, y: 26 },
@@ -100,15 +100,10 @@ function useElapsed() {
 
 export function Counter() {
   const t = useElapsed()
-  const bg = wallpapers[0]
 
   return (
     <section className="chapter counter" id="sayac">
-      {bg && (
-        <div className="bg">
-          <img src={bg.url} alt="" />
-        </div>
-      )}
+      <Backdrop blur={22} dim={0.36} interval={8000} />
       <Petals count={14} speed={0.6} />
       <Reveal>
         <p className="eyebrow">Bugüne kadar</p>
@@ -151,9 +146,13 @@ export function Counter() {
 export function Gallery() {
   const [i, setI] = useState(0)
   useEffect(() => {
-    const id = setInterval(() => setI((v) => (v + 1) % VERSES.length), 5200)
+    const id = setInterval(() => setI((v) => (v + 1) % VERSES.length), 6800)
     return () => clearInterval(id)
   }, [])
+
+  const dots = VERSES.map((_, n) => (
+    <span key={n} className="verse-dot" data-on={n === i} />
+  ))
 
   return (
     <section className="chapter gallery" id="cicekler">
@@ -182,19 +181,22 @@ export function Gallery() {
         </div>
       </Reveal>
 
+      {/* Yeni cümle önce altta bulanık belirir, sonra netleşerek öne gelir;
+          böylece bir yazının değiştiği gözden kaçmıyor. */}
       <div className="verse">
-        <AnimatePresence mode="wait">
+        <AnimatePresence initial={false}>
           <motion.span
             key={i}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.7 }}
+            initial={{ opacity: 0, filter: 'blur(12px)', scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1, y: 0 }}
+            exit={{ opacity: 0, filter: 'blur(12px)', scale: 1.04, y: -14 }}
+            transition={{ duration: 1.5, ease: [0.22, 1, 0.36, 1] }}
           >
             {VERSES[i]}
           </motion.span>
         </AnimatePresence>
       </div>
+      <div className="verse-dots">{dots}</div>
       <Cue />
     </section>
   )
@@ -202,46 +204,10 @@ export function Gallery() {
 
 /* ------------------------------------------------------------------ 4 */
 
-export function Wallpapers() {
-  return (
-    <section className="chapter walls" id="duvar-kagitlari">
-      <Reveal>
-        <p className="eyebrow">Telefonun için</p>
-        <h2 className="title" style={{ textAlign: 'center' }}>
-          Duvar kağıtları
-        </h2>
-        <p className="lead" style={{ margin: '0.9rem auto 1.4rem', textAlign: 'center' }}>
-          Beğendiğine dokun, indir. Ekranına bakınca aklına ben geleyim.
-        </p>
-      </Reveal>
-
-      <div className="wall-grid">
-        {wallpapers.map((w, i) => (
-          <motion.div
-            className="wall"
-            key={w.url}
-            initial={{ opacity: 0, scale: 0.94 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: Math.min(i * 0.04, 0.4) }}
-          >
-            <img src={w.url} alt="" loading="lazy" />
-            <a href={w.url} download={`aysen-${i + 1}.jpg`}>
-              indir
-            </a>
-          </motion.div>
-        ))}
-      </div>
-      <Cue />
-    </section>
-  )
-}
-
-/* ------------------------------------------------------------------ 5 */
-
 export function Notes() {
   return (
     <section className="chapter notes" id="notlar">
+      <Backdrop blur={30} dim={0.2} interval={10000} />
       <Reveal>
         <p className="eyebrow">Sürekli söylediklerim</p>
         <h2 className="title" style={{ textAlign: 'center' }}>
@@ -253,21 +219,14 @@ export function Notes() {
         {NOTES.map((n, i) => (
           <motion.div
             key={n.text}
-            className={`note${n.sound ? ' sound' : ''}`}
+            className="note"
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.55, delay: Math.min(i * 0.06, 0.5) }}
-            whileTap={n.sound ? { scale: 0.96, rotate: -2 } : undefined}
-            onClick={n.sound ? () => disDis() : undefined}
-            role={n.sound ? 'button' : undefined}
-            tabIndex={n.sound ? 0 : undefined}
-            onKeyDown={n.sound ? (e) => e.key === 'Enter' && disDis() : undefined}
           >
             <div className="emoji">{n.emoji}</div>
             <p className="text">{n.text}</p>
-            <div className="hint">{n.hint}</div>
-            {n.sound && <span className="tap">sesi aç, dokun</span>}
           </motion.div>
         ))}
       </div>
@@ -283,6 +242,7 @@ export function MazeChapter() {
 
   return (
     <section className="chapter maze-ch" id="labirent">
+      <Backdrop blur={34} dim={0.16} interval={11000} />
       <Petals count={10} burst={burst} speed={0.5} />
       <Reveal>
         <p className="eyebrow">Küçük bir oyun</p>
@@ -305,6 +265,7 @@ export function MazeChapter() {
 export function Quotes() {
   return (
     <section className="chapter quotes" id="alintilar">
+      <Backdrop blur={28} dim={0.24} interval={9500} />
       <Reveal>
         <p className="eyebrow">Senin kaydettiklerin</p>
         <h2 className="title" style={{ textAlign: 'center' }}>
@@ -350,6 +311,7 @@ export function Letter() {
 
   return (
     <section className="chapter letter-ch" id="mektup">
+      <Backdrop blur={38} dim={0.18} interval={12000} />
       <Petals count={12} speed={0.5} />
       <AnimatePresence mode="wait">
         {!open ? (

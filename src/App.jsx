@@ -9,7 +9,6 @@ import {
   Notes,
   Opening,
   Quotes,
-  Wallpapers,
 } from './chapters'
 import Rail from './components/Rail'
 
@@ -17,7 +16,6 @@ const CHAPTERS = [
   { id: 'acilis', label: 'Açılış' },
   { id: 'sayac', label: 'Sayaç' },
   { id: 'cicekler', label: 'Çiçekler' },
-  { id: 'duvar-kagitlari', label: 'Duvar kağıdı' },
   { id: 'notlar', label: 'Notlar' },
   { id: 'labirent', label: 'Labirent' },
   { id: 'alintilar', label: 'Panondan' },
@@ -59,7 +57,6 @@ export default function App() {
         <Opening onStart={() => go(1)} />
         <Counter />
         <Gallery />
-        <Wallpapers />
         <Notes />
         <MazeChapter />
         <Quotes />

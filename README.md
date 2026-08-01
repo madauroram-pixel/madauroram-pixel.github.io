@@ -47,14 +47,19 @@ git push -u origin main
 |---|-------|--------|
 | 1 | Açılış | İsim, süzülen taç yaprakları |
 | 2 | Sayaç | Canlı gün/saat/dakika/saniye |
-| 3 | Çiçekler | `images/phone_flowers` + dönen cümleler |
-| 4 | Duvar kağıtları | `images/phone_wallpaper`, indirilebilir |
-| 5 | Notlar | "Dış Dış" (dokununca ses çıkarır), diğer cümleler |
-| 6 | Labirent | Oyun — aşağıya bak |
-| 7 | Panondan | `images/quote_images` + onun alıntıları |
-| 8 | Mektup | Zarfa dokun, mektup açılır |
-| 9 | Karanfil | `images/random_carnation` |
-| 10 | Final | "Seni çok seviyorum" + yaprak patlaması |
+| 3 | Çiçekler | `images/phone_flowers` + sırayla netleşen cümleler |
+| 4 | Notlar | Senin cümlelerin |
+| 5 | Labirent | Oyun — aşağıya bak |
+| 6 | Panondan | `images/quote_images` + onun alıntıları |
+| 7 | Mektup | Zarfa dokun, mektup açılır |
+| 8 | Karanfil | `images/random_carnation` |
+| 9 | Final | "Seni çok seviyorum" + yaprak patlaması |
+
+Sayfada hiç ses yok.
+
+`images/phone_wallpaper` fotoğrafları ayrı bir sayfa değil: sayaç, notlar,
+labirent, panondan ve mektup bölümlerinin arkasında bulanık ve karartılmış
+şekilde, rastgele sırayla yavaşça değişerek dönüyorlar (`src/components/Backdrop.jsx`).
 
 ## Labirent nasıl çalışıyor
 
@@ -63,9 +68,6 @@ git push -u origin main
 - **Başka biri** → kalbin dört duvarı da kapatılır, yani **matematiksel olarak
   çözümü yoktur**. Üstüne labirent her 2.8 saniyede bir kendini yeniden karar,
   kalp titrer. "Pes ediyorum"a basınca asıl mesaj çıkar.
-
-Sesler (tokat efekti, çanlar) tarayıcının kendi ses motoruyla üretiliyor —
-hiçbir ses dosyası yok.
 
 ## Görseller
 

@@ -9,21 +9,16 @@ export const LETTER = [
 
 export const LETTER_CLOSING = 'Ayşen, sen benim her şeyimsin. Seni çok seviyorum.'
 
-// Senin cümlelerin. `sound: true` olanın yanında küçük bir ses düğmesi çıkar.
+// Senin cümlelerin.
 export const NOTES = [
-  { text: 'Dış Dış', hint: 'havaya bir tokat, kafanı kaldır', sound: true, emoji: '👋' },
-  { text: 'Uyku iyidir', hint: 'ciddiyim, yat artık', emoji: '🌙' },
-  { text: 'Su içmek çok iyi', hint: 'bir bardak. şimdi.', emoji: '💧' },
-  { text: 'Sen > herşey', hint: 'matematiksel olarak kanıtlandı', emoji: '📐' },
-  { text: 'Sensiz olmaz.', hint: 'denedim, olmuyor', emoji: '🫶' },
-  { text: 'Her zaman yanında olacağım.', hint: 'sözüm söz', emoji: '🤝' },
-  {
-    text: 'Ne yazık ki artık benden kaçamazsın muahahahaha.',
-    hint: 'kötü adam kahkahası',
-    emoji: '😈',
-  },
-  { text: 'İstediğini yap, gerisini ben hallederim.', hint: 'gerçekten', emoji: '🛠️' },
-  { text: 'Senin mutluluğun benim mutluluğum.', hint: 'formül bu kadar basit', emoji: '☀️' },
+  { text: 'Uyku iyidir', emoji: '🌙' },
+  { text: 'Su içmek çok iyi', emoji: '💧' },
+  { text: 'Sen > herşey', emoji: '📐' },
+  { text: 'Sensiz olmaz.', emoji: '🫶' },
+  { text: 'Her zaman yanında olacağım.', emoji: '🤝' },
+  { text: 'Ne yazık ki artık benden kaçamazsın muahahahaha.', emoji: '😈' },
+  { text: 'İstediğini yap, gerisini ben hallederim.', emoji: '🛠️' },
+  { text: 'Senin mutluluğun benim mutluluğum.', emoji: '☀️' },
 ]
 
 // Daha uzun, daha yumuşak cümleler - çiçek fotoğraflarının üstünde geçiyor.

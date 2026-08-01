@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { bloom, chime, glitch } from '../lib/sound'
 import { HER_NAME } from '../config'
 
 const S = 11 // tek sayı olmalı ki tam ortası olsun
@@ -182,13 +181,11 @@ export default function Maze({ onWin }) {
       if (i >= path.length) {
         setWon(true)
         setMsg(`Yol hep sana açıktı, ${HER_NAME}. 💗`)
-        bloom()
         onWinRef.current?.()
         return
       }
       setPos(path[i])
       setTrail((t) => [...t, path[i]])
-      if (i % 3 === 0) chime(520 + i * 18)
       timer = setTimeout(step, 135)
     }
 
@@ -217,7 +214,6 @@ export default function Maze({ onWin }) {
     const id = setInterval(() => {
       setGrid(sealHeart(generate()))
       setMsg(STRANGE[(Math.random() * STRANGE.length) | 0])
-      glitch()
     }, 2800)
     return () => clearInterval(id)
   }, [mode])
@@ -227,7 +223,6 @@ export default function Maze({ onWin }) {
       if (mode !== 'other') return
       setPos(([r, c]) => {
         if (grid[r][c][d]) {
-          glitch()
           setBumps((b) => b + 1)
           return [r, c]
         }
