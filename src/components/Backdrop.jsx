@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { wallpapers } from '../lib/images'
 
 const pick = (len, not) => {
@@ -12,56 +12,62 @@ const pick = (len, not) => {
 
 /**
  * Bölümün arkasında yavaşça değişen, bulanık fotoğraf katmanı.
- * İki katmanlı (Base & Fade) yapıyla her zaman altta bir resim kalır,
- * yeni resim üstte yumuşakça belirir ve hiçbir zaman boşluk/siyahlık oluşmaz.
+ * İki sabit katmanlı (Slot A & Slot B) ping-pong mekanizmasıyla
+ * resimler CSS transition ile kesintisiz ve ipeksi bir şekilde çapraz geçiş yapar.
  */
-export default function Backdrop({ images = wallpapers, interval = 5000, blur = 2, dim = 0.5 }) {
-  const [currIndex, setCurrIndex] = useState(() => (Math.random() * images.length) | 0)
-  const [prevIndex, setPrevIndex] = useState(currIndex)
-  const [isFading, setIsFading] = useState(false)
-  const timeoutRef = useRef(null)
+export default function Backdrop({ images = wallpapers, interval = 6000, blur = 2, dim = 0.5 }) {
+  const [state, setState] = useState(() => {
+    const initialIdx = (Math.random() * images.length) | 0
+    return {
+      activeSlot: 'A',
+      indexA: initialIdx,
+      indexB: pick(images.length, initialIdx),
+      opacityA: dim,
+      opacityB: 0,
+    }
+  })
 
   useEffect(() => {
     if (images.length < 2) return
+
     const id = setInterval(() => {
-      setCurrIndex((oldIndex) => {
-        const nextIndex = pick(images.length, oldIndex)
-        setPrevIndex(oldIndex)
-        setIsFading(false)
-
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            setIsFading(true)
-          })
-        })
-
-        clearTimeout(timeoutRef.current)
-        timeoutRef.current = setTimeout(() => {
-          setPrevIndex(nextIndex)
-          setIsFading(false)
-        }, 2300)
-
-        return nextIndex
+      setState((prev) => {
+        if (prev.activeSlot === 'A') {
+          const nextIndex = pick(images.length, prev.indexA)
+          return {
+            activeSlot: 'B',
+            indexA: prev.indexA,
+            indexB: nextIndex,
+            opacityA: 0,
+            opacityB: dim,
+          }
+        } else {
+          const nextIndex = pick(images.length, prev.indexB)
+          return {
+            activeSlot: 'A',
+            indexA: nextIndex,
+            indexB: prev.indexB,
+            opacityA: dim,
+            opacityB: 0,
+          }
+        }
       })
     }, interval)
 
-    return () => {
-      clearInterval(id)
-      clearTimeout(timeoutRef.current)
-    }
+    return () => clearInterval(id)
   }, [images.length, interval])
 
   if (!images.length) return null
 
-  const prevUrl = images[prevIndex]?.url
-  const currUrl = images[currIndex]?.url
+  const urlA = images[state.indexA]?.url
+  const urlB = images[state.indexB]?.url
 
   return (
     <div className="backdrop" aria-hidden="true">
-      {/* Taban Katmanı: Eski resim tam opaklıkta altta sabit kalır */}
-      {prevUrl && (
+      {/* Katman A */}
+      {urlA && (
         <img
-          src={prevUrl}
+          src={urlA}
           alt=""
           decoding="async"
           style={{
@@ -70,17 +76,19 @@ export default function Backdrop({ images = wallpapers, interval = 5000, blur = 
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            opacity: dim,
+            opacity: state.opacityA,
             filter: `blur(${blur}px)`,
             transform: 'scale(1.1)',
+            transition: 'opacity 2.5s ease-in-out',
+            willChange: 'opacity',
           }}
         />
       )}
 
-      {/* Geçiş Katmanı: Yeni resim üstte 0'dan 'dim' opaklığına yumuşakça geçer */}
-      {currUrl && currIndex !== prevIndex && (
+      {/* Katman B */}
+      {urlB && (
         <img
-          src={currUrl}
+          src={urlB}
           alt=""
           decoding="async"
           style={{
@@ -89,10 +97,10 @@ export default function Backdrop({ images = wallpapers, interval = 5000, blur = 
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            opacity: isFading ? dim : 0,
+            opacity: state.opacityB,
             filter: `blur(${blur}px)`,
             transform: 'scale(1.1)',
-            transition: 'opacity 2.2s ease-in-out',
+            transition: 'opacity 2.5s ease-in-out',
             willChange: 'opacity',
           }}
         />
