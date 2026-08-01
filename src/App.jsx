@@ -11,6 +11,7 @@ import {
   Quotes,
 } from './chapters'
 import Rail from './components/Rail'
+import { preloadAllImages } from './lib/images'
 
 const CHAPTERS = [
   { id: 'acilis', label: 'Açılış' },
@@ -27,6 +28,10 @@ const CHAPTERS = [
 export default function App() {
   const deck = useRef(null)
   const [active, setActive] = useState(0)
+
+  useEffect(() => {
+    preloadAllImages()
+  }, [])
 
   const go = useCallback((i) => {
     const el = document.getElementById(CHAPTERS[i].id)

@@ -175,7 +175,7 @@ export function Gallery() {
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: Math.min(idx * 0.05, 0.5) }}
             >
-              <img src={f.url} alt="" loading="lazy" />
+              <img src={f.url} alt="" decoding="async" loading="eager" />
             </motion.figure>
           ))}
         </div>
@@ -284,7 +284,7 @@ export function Quotes() {
             viewport={{ once: true }}
             transition={{ duration: 0.6, delay: Math.min(i * 0.07, 0.5) }}
           >
-            <img src={q.url} alt="" loading="lazy" />
+            <img src={q.url} alt="" decoding="async" loading="eager" />
           </motion.figure>
         ))}
       </div>
@@ -414,7 +414,7 @@ export function Carnation() {
               ease: [0.22, 1, 0.36, 1],
             }}
           >
-            <img src={c.url} alt="" loading="lazy" />
+            <img src={c.url} alt="" decoding="async" loading="eager" />
           </motion.div>
         ))}
       </div>

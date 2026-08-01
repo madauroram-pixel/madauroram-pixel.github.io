@@ -43,3 +43,11 @@ export const quoteImages = load(
     import: 'default',
   })
 )
+
+export function preloadAllImages() {
+  const all = [...flowers, ...wallpapers, ...carnations, ...quoteImages]
+  all.forEach((item) => {
+    const img = new Image()
+    img.src = item.url
+  })
+}

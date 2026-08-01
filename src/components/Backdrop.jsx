@@ -33,13 +33,14 @@ export default function Backdrop({ images = wallpapers, interval = 4000, blur = 
           key={images[i].url}
           src={images[i].url}
           alt=""
+          decoding="async"
           // ölçek hep 1'in üstünde kalsın ki bulanıklık kenarlarda boşluk açmasın
           initial={{ opacity: 0, scale: 1.26 }}
           animate={{ opacity: dim, scale: 1.1 }}
-          // exit'e kendi süresi verilmezse yavaş scale bitene kadar DOM'da
-          // kalır ve fotoğraflar üst üste birikir
-          exit={{ opacity: 0, transition: { duration: 2.2 } }}
-          transition={{ opacity: { duration: 2.6 }, scale: { duration: 11, ease: 'linear' } }}
+          // exit sırasında eski resim tam opaklıkta kalır, yeni resim üstünde netleşir;
+          // böylece arada siyahlık/kararma veya parlaklık düşüşü yaşanmaz.
+          exit={{ opacity: dim, transition: { duration: 2.4 } }}
+          transition={{ opacity: { duration: 2.4, ease: 'easeInOut' }, scale: { duration: 11, ease: 'linear' } }}
           style={{ filter: `blur(${blur}px)` }}
         />
       </AnimatePresence>
