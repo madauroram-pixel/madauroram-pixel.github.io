@@ -44,8 +44,22 @@ export const quoteImages = load(
   })
 )
 
+export const month5Images = load(
+  import.meta.glob('../../images/month5/*.{jpg,jpeg,png,webp,JPG,JPEG,PNG}', {
+    eager: true,
+    query: '?url',
+    import: 'default',
+  })
+)
+
+// Helper to get image URL by name in month5
+export const getMonth5Img = (name) => {
+  const found = month5Images.find((img) => img.name.toLowerCase().includes(name.toLowerCase()))
+  return found ? found.url : ''
+}
+
 export function preloadAllImages() {
-  const all = [...flowers, ...wallpapers, ...carnations, ...quoteImages]
+  const all = [...flowers, ...wallpapers, ...carnations, ...quoteImages, ...month5Images]
   all.forEach((item) => {
     const img = new Image()
     img.src = item.url
