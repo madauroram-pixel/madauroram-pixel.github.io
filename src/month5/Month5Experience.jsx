@@ -20,31 +20,7 @@ export default function Month5Experience() {
       {/* Floating Sakura Petals */}
       <Petals count={24} speed={0.4} />
 
-      {/* Hero Welcome Header & Anime Dialogue */}
-      <section className="month5-hero">
-        <motion.div
-          className="anime-dialogue-card"
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8 }}
-        >
-          <div className="chibi-avatar-wrap">
-            {chibiMascotImg ? (
-              <img src={chibiMascotImg} alt="Ayşen Chibi Mascot" className="chibi-avatar-img" />
-            ) : (
-              <div className="chibi-fallback">🌸</div>
-            )}
-            <span className="online-indicator">✨</span>
-          </div>
 
-          <div className="dialogue-speech-bubble">
-            <div className="speaker-tag">🌸 Ayşen'in Sakura Bahçesi · 5. Ay Masalı</div>
-            <p className="dialogue-text">
-              “Konnichiwa Ayşen! 🌸 5. Ayımıza hoş geldin! Sana özel hazırladığım bu 3D Sakura Adasında gezinebilir, geleneksel çay evimizi ve sakura ağacını ziyaret edebilir, 5 aya özel saklanmış hatıra taşlarını toplayabilirsin.”
-            </p>
-          </div>
-        </motion.div>
-      </section>
 
       {/* Main 3D Interactive Stage */}
       <main className="month5-main-stage">

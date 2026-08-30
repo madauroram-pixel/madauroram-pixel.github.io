@@ -13,7 +13,7 @@ export default function TopBar({ currentMonth, onOpenMonthSelector }) {
     }
   }
 
-  const monthLabel = currentMonth === 'month5' ? '5. Ay · Sakura' : '4. Ay · Başlangıç'
+  const monthLabel = currentMonth === 'month5' ? '5. Ay 🌸' : '4. Ay 💌'
 
   return (
     <header className="top-nav-bar" role="banner">

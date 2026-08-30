@@ -16,7 +16,7 @@ const JOURNEY_STOPS = [
     lightColor: '#ffb703',
     guideHint: '1. Durak: Kahve Bahçesi',
     quote:
-      'Her şey 4 arkadaş bir kahve masasında başladı... Kalabalık sohbetin içinde gözlerimin seni bulduğu ve kalbimin o gün sessizce seni seçtiği o büyülü an.',
+      'Her şey dördümüzün beraber oturduğu bir kahve masası ile başladı, o zamandan etkilenmiştim daha',
     icon: '☕',
   },
   {
@@ -30,12 +30,12 @@ const JOURNEY_STOPS = [
     lightColor: '#ff9ebb',
     guideHint: '2. Durak: Ankara Kadeh Verandası',
     quote:
-      'Ankara’da baş başa yediğimiz o ilk güzel akşam yemeği, birbirimize bakıp tokuşturduğumuz kadehler... Yanındayken Ankara’nın ayazı bile içimi ısıtan bir bahara dönüştü.',
+      'Ankara’da baş başa yediğimiz yemek, birbirimize bakıp tokuşturduğumuz kadehler, seninle geçen hergün ışıl ışıl ve dolu dolu',
     icon: '🍶',
   },
   {
     id: 2,
-    title: '2. Ay: Kimbap Molası & En Tatlı Gülüşün',
+    title: '2. Ay: Kimbap Molası',
     kanji: '笑顔',
     dateTag: '02.06.2026 · Kimbap Tarihi',
     badge: '2. Ayımız · Kimbap',
@@ -72,21 +72,21 @@ const JOURNEY_STOPS = [
     lightColor: '#ff85a2',
     guideHint: '5. Durak: Büyük Sakura Dağı & Fenerler',
     quote:
-      'Aramızdaki mesafeler sadece harita çizgileri. Sesini duyduğum her an, gözlerimi kapattığımda kalbimin senin yanında attığını biliyorum. Özlemimiz sevgimizin en büyük gücü.',
+      'İlk uzak mesafede geçen ay dönümümüz, gözlerimi kapattığımda kalbimin senin yanında attığını biliyorum',
     icon: '💌',
   },
   {
     id: 5,
-    title: '5. Ay & Geleceğimiz: Bizim Bahçeli Evimiz',
+    title: '5. Ay & Geleceğimiz: Geleceğimize dilek',
     kanji: '永遠',
     dateTag: 'Eylül 2026 & Sonsuzluk',
-    badge: '5. Ayımız · Bizim Evimiz',
+    badge: '5. Ayımız · Bizim Evimize dilek',
     pos: [48.0, 0, -42.0],
     color: 0xff4d6d,
     lightColor: '#ff4d6d',
-    guideHint: 'Zirve: Bizim Bahçeli Asya Evimiz',
+    guideHint: 'Zirve: Bizim Bahçeli Evimiz',
     quote:
-      'Ve işte 5. ayımız bir tanem! İleride o bahçesinde domatesler olan güzel evimizde, sana sabah taze topladığım sebzelerle yemek yapacağım günlerin hayaliyle... Seni sonsuza dek çok seveceğim Ayşen.',
+      '5. ayımız birtanem!! İnşallah ileride kendi evimizde bu mesafeler olmadan beraber kalkar, beraber kahvaltı yaparız. Belki bahçeli evimiz olur, sana domates salatalık toplar, yemek yaparım haha. Eylül’e geldik, Ekim az kaldı, yakında seni göreceğim için çok mutluyum, seni seviyorum. ',
     icon: '🏡',
   },
 ]
@@ -207,7 +207,7 @@ const triggerHaptic = (pattern = 15) => {
   if (typeof navigator !== 'undefined' && navigator.vibrate) {
     try {
       navigator.vibrate(pattern)
-    } catch {}
+    } catch { }
   }
 }
 
@@ -224,8 +224,8 @@ export default function SakuraIsland3D() {
   const [collectedCrystals, setCollectedCrystals] = useState([])
   const [activeMemory, setActiveMemory] = useState(null)
   const [showLogbook, setShowLogbook] = useState(false)
+  const [expandedLogId, setExpandedLogId] = useState(0)
   const [showVictory, setShowVictory] = useState(false)
-  const [showGuide, setShowGuide] = useState(true)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isMuted, setIsMuted] = useState(() => sound.muted)
   const [zoomPercent, setZoomPercent] = useState(100)
@@ -282,16 +282,16 @@ export default function SakuraIsland3D() {
     if (nextState) {
       const el = containerRef.current || document.documentElement
       if (el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {})
+        el.requestFullscreen().catch(() => { })
       } else if (el.webkitRequestFullscreen) {
-        el.webkitRequestFullscreen().catch(() => {})
+        el.webkitRequestFullscreen().catch(() => { })
       }
     } else {
       if (document.fullscreenElement || document.webkitFullscreenElement) {
         if (document.exitFullscreen) {
-          document.exitFullscreen().catch(() => {})
+          document.exitFullscreen().catch(() => { })
         } else if (document.webkitExitFullscreen) {
-          document.webkitExitFullscreen().catch(() => {})
+          document.webkitExitFullscreen().catch(() => { })
         }
       }
     }
@@ -300,8 +300,10 @@ export default function SakuraIsland3D() {
   // Handle ESC and fullscreenchange listeners
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isFullscreen) {
-        setIsFullscreen(false)
+      if (e.key === 'Escape') {
+        if (showLogbook) setShowLogbook(false)
+        else if (activeMemory) setActiveMemory(null)
+        else if (isFullscreen) setIsFullscreen(false)
       }
     }
     const handleFullscreenChange = () => {
@@ -317,7 +319,7 @@ export default function SakuraIsland3D() {
       document.removeEventListener('fullscreenchange', handleFullscreenChange)
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
     }
-  }, [isFullscreen])
+  }, [isFullscreen, showLogbook, activeMemory])
 
   // Trigger resize event after entering or leaving fullscreen
   useEffect(() => {
@@ -372,6 +374,13 @@ export default function SakuraIsland3D() {
     setIsMuted(next)
     triggerHaptic(15)
     if (!next) sound.playChime()
+  }
+
+  // Toggle logbook accordion item
+  const handleToggleLogItem = (id) => {
+    sound.playStepChime()
+    triggerHaptic(12)
+    setExpandedLogId((prev) => (prev === id ? null : id))
   }
 
   // Detect mobile
@@ -1764,7 +1773,7 @@ export default function SakuraIsland3D() {
 
     const nameTag = new THREE.Mesh(
       new THREE.PlaneGeometry(1.3, 0.38),
-      new THREE.MeshBasicMaterial({ map: makeNameTagTexture('Metin 💙 5. Ay'), transparent: true, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ map: makeNameTagTexture('M 💙'), transparent: true, side: THREE.DoubleSide })
     )
     nameTag.position.set(0, 2.35, 0)
     boyGroup.add(nameTag)
@@ -3236,7 +3245,7 @@ export default function SakuraIsland3D() {
       <div className={`island-mini-radar-wrap ${showRadar ? '' : 'minimized'}`} title="Sakura Adası Mini Haritası">
         <div className="mini-radar-disk">
           <span className="radar-north-tag">K</span>
-          
+
           {/* Island outline & river path */}
           <svg className="radar-svg-layer" viewBox="0 0 88 88">
             <circle cx="44" cy="44" r="37" className="radar-island-rim" />
@@ -3293,34 +3302,6 @@ export default function SakuraIsland3D() {
           </div>
         </div>
       </div>
-
-      {/* Control Guide Pill */}
-      <AnimatePresence>
-        {showGuide && (
-          <motion.div
-            className="island-guide-card"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.4 }}
-          >
-            <div className="guide-content">
-              <span className="guide-icon">🌸</span>
-              <div className="guide-texts">
-                <strong>Büyük Hatıralar Yolculuğu:</strong>
-                <p>
-                  {isMobile
-                    ? 'Giriş kapısından başla! Joystick ile taş yolları ve köprüleri takip et; gökyüzüne yükselen ışık sütunu seni sıradaki hatıraya götürür.'
-                    : 'Giriş kapısından başla! WASD / Yön tuşları veya tıklayarak taş yollardan ilerle; ışık sütunu sıradaki hatırayı gösterir.'}
-                </p>
-              </div>
-            </div>
-            <button className="guide-close-btn" onClick={() => setShowGuide(false)}>
-              ✕
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Mobile Virtual Joystick */}
       <div
@@ -3386,24 +3367,37 @@ export default function SakuraIsland3D() {
         )}
       </AnimatePresence>
 
-      {/* Hatıra Günlüğü (Memory Logbook Modal) */}
+      {/* Hatıra Günlüğü (Redesigned Memory Journal Modal) */}
       <AnimatePresence>
         {showLogbook && (
           <div className="memory-modal-backdrop" onClick={() => setShowLogbook(false)}>
             <motion.div
               className="logbook-modal-card"
-              initial={{ opacity: 0, scale: 0.9, y: 25 }}
+              initial={{ opacity: 0, scale: 0.92, y: 25 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 25 }}
-              transition={{ duration: 0.3 }}
+              exit={{ opacity: 0, scale: 0.92, y: 20 }}
+              transition={{ type: 'spring', damping: 25, stiffness: 300 }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="logbook-header">
-                <div className="logbook-title-wrap">
-                  <span className="logbook-icon">📖</span>
-                  <h3>Bizim Hatıra Günlüğümüz</h3>
+                <div className="logbook-header-left">
+                  <div className="logbook-title-wrap">
+                    <span className="logbook-icon">📖</span>
+                    <h3>Bizim Hatıra Günlüğümüz</h3>
+                  </div>
+                  <div className="logbook-progress-wrap">
+                    <div className="logbook-progress-bar">
+                      <div
+                        className="logbook-progress-fill"
+                        style={{ width: `${(collectedCrystals.length / JOURNEY_STOPS.length) * 100}%` }}
+                      />
+                    </div>
+                    <span className="logbook-progress-text">
+                      💖 {collectedCrystals.length} / {JOURNEY_STOPS.length} Hatıra Keşfedildi
+                    </span>
+                  </div>
                 </div>
-                <button className="logbook-close-btn" onClick={() => setShowLogbook(false)}>
+                <button className="logbook-close-btn" onClick={() => setShowLogbook(false)} aria-label="Kapat">
                   ✕
                 </button>
               </div>
@@ -3411,25 +3405,73 @@ export default function SakuraIsland3D() {
               <div className="logbook-scroll-area">
                 {JOURNEY_STOPS.map((mc) => {
                   const isUnlocked = collectedCrystals.includes(mc.id)
+                  const isExpanded = expandedLogId === mc.id
                   return (
                     <div
                       key={mc.id}
-                      className={`logbook-item ${isUnlocked ? 'unlocked' : 'locked'} ${mc.id === 0 ? 'origin-item' : ''}`}
+                      className={`logbook-accordion-item ${isUnlocked ? 'unlocked' : 'locked'} ${mc.id === 0 ? 'origin-item' : ''} ${isExpanded ? 'is-expanded' : ''}`}
                     >
-                      <div className="logbook-item-stamp">
-                        <span className="log-badge">{mc.dateTag}</span>
-                        <span className="log-kanji">{mc.kanji}</span>
-                      </div>
-                      <div className="logbook-item-body">
-                        <h4>
-                          {mc.icon} {mc.title}
-                        </h4>
-                        {isUnlocked ? (
-                          <p>“{mc.quote}”</p>
-                        ) : (
-                          <p className="locked-hint">🔒 Adada bu hatıra taşını bulunca açılacak...</p>
+                      {/* Clickable Header Row */}
+                      <button
+                        type="button"
+                        className="logbook-accordion-header"
+                        onClick={() => handleToggleLogItem(mc.id)}
+                        aria-expanded={isExpanded}
+                      >
+                        <div className="logbook-item-left">
+                          <span className="logbook-icon-badge">{mc.icon}</span>
+                          <div className="logbook-item-titles">
+                            <div className="logbook-tag-row">
+                              <span className="logbook-date-tag">{mc.dateTag}</span>
+                              <span className={`logbook-status-tag ${isUnlocked ? 'status-unlocked' : 'status-locked'}`}>
+                                {isUnlocked ? '✨ Keşfedildi' : '🔒 Kilitli'}
+                              </span>
+                            </div>
+                            <h4 className="logbook-item-name">{mc.title}</h4>
+                          </div>
+                        </div>
+
+                        <div className="logbook-chevron-wrap">
+                          <motion.span
+                            className="logbook-chevron"
+                            animate={{ rotate: isExpanded ? 180 : 0 }}
+                            transition={{ duration: 0.25 }}
+                          >
+                            ▾
+                          </motion.span>
+                        </div>
+                      </button>
+
+                      {/* Collapsible Story Drawer */}
+                      <AnimatePresence initial={false}>
+                        {isExpanded && (
+                          <motion.div
+                            className="logbook-accordion-drawer"
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.28, ease: [0.04, 0.62, 0.23, 0.98] }}
+                          >
+                            <div className="logbook-drawer-inner">
+                              {/* Japanese Kanji Watermark */}
+                              <div className="logbook-card-watermark">{mc.kanji}</div>
+
+                              {isUnlocked ? (
+                                <blockquote className="logbook-quote">
+                                  “{mc.quote}”
+                                </blockquote>
+                              ) : (
+                                <div className="logbook-locked-hint">
+                                  <span className="hint-lock-icon">🗝️</span>
+                                  <span className="hint-text">
+                                    Adada bu hatıra taşını keşfettiğinde sana özel anısı burada açılacak...
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </motion.div>
                         )}
-                      </div>
+                      </AnimatePresence>
                     </div>
                   )
                 })}
