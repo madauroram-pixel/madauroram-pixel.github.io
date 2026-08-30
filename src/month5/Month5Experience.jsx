@@ -48,13 +48,7 @@ export default function Month5Experience() {
 
       {/* Main 3D Interactive Stage */}
       <main className="month5-main-stage">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.5 }}
-        >
-          <SakuraIsland3D />
-        </motion.div>
+        <SakuraIsland3D />
       </main>
     </div>
   )

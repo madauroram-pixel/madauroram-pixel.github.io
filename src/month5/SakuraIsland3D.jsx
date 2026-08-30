@@ -196,6 +196,21 @@ export function getTerrainHeight(x, z) {
   return h
 }
 
+const MIN_CAMERA_RADIUS = 12
+const MAX_CAMERA_RADIUS = 68
+const DEFAULT_RADIUS_MOBILE = 32
+const DEFAULT_RADIUS_DESKTOP = 38
+const DEFAULT_THETA = Math.PI * 0.05
+const DEFAULT_PHI = Math.PI * 0.24
+
+const triggerHaptic = (pattern = 15) => {
+  if (typeof navigator !== 'undefined' && navigator.vibrate) {
+    try {
+      navigator.vibrate(pattern)
+    } catch {}
+  }
+}
+
 export default function SakuraIsland3D() {
   const containerRef = useRef(null)
   const canvasRef = useRef(null)
@@ -211,6 +226,14 @@ export default function SakuraIsland3D() {
   const [showLogbook, setShowLogbook] = useState(false)
   const [showVictory, setShowVictory] = useState(false)
   const [showGuide, setShowGuide] = useState(true)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isMuted, setIsMuted] = useState(() => sound.muted)
+  const [zoomPercent, setZoomPercent] = useState(100)
+  const [showZoomToast, setShowZoomToast] = useState(false)
+  const [radarPos, setRadarPos] = useState({ x: 0, z: 60, angle: 0 })
+  const [showRadar, setShowRadar] = useState(true)
+  const zoomToastTimerRef = useRef(null)
+
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && (window.innerWidth <= 768 || 'ontouchstart' in window)
   )
@@ -230,16 +253,126 @@ export default function SakuraIsland3D() {
   // Key tracking
   const keysRef = useRef({ forward: false, backward: false, left: false, right: false })
 
-  // Camera Orbit state
+  // Camera Orbit & Zoom state with smooth damping targets
   const cameraOrbitRef = useRef({
-    theta: Math.PI * 0.05,
-    phi: Math.PI * 0.24,
-    radius: 36,
+    theta: DEFAULT_THETA,
+    phi: DEFAULT_PHI,
+    radius: typeof window !== 'undefined' && (window.innerWidth <= 768 || 'ontouchstart' in window) ? DEFAULT_RADIUS_MOBILE : DEFAULT_RADIUS_DESKTOP,
+    targetTheta: DEFAULT_THETA,
+    targetPhi: DEFAULT_PHI,
+    targetRadius: typeof window !== 'undefined' && (window.innerWidth <= 768 || 'ontouchstart' in window) ? DEFAULT_RADIUS_MOBILE : DEFAULT_RADIUS_DESKTOP,
     isDragging: false,
     dragStart: { x: 0, y: 0 },
-    startTheta: 0,
-    startPhi: 0,
+    startTheta: DEFAULT_THETA,
+    startPhi: DEFAULT_PHI,
+    isPinching: false,
+    pinchStartDist: 0,
+    startRadius: typeof window !== 'undefined' && (window.innerWidth <= 768 || 'ontouchstart' in window) ? DEFAULT_RADIUS_MOBILE : DEFAULT_RADIUS_DESKTOP,
+    lastTapTime: 0,
+    wasDragging: false,
   })
+
+  // Fullscreen toggle handler
+  const toggleFullscreen = () => {
+    sound.playChime()
+    triggerHaptic(20)
+    const nextState = !isFullscreen
+    setIsFullscreen(nextState)
+
+    if (nextState) {
+      const el = containerRef.current || document.documentElement
+      if (el.requestFullscreen) {
+        el.requestFullscreen().catch(() => {})
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen().catch(() => {})
+      }
+    } else {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {})
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen().catch(() => {})
+        }
+      }
+    }
+  }
+
+  // Handle ESC and fullscreenchange listeners
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && isFullscreen) {
+        setIsFullscreen(false)
+      }
+    }
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement && isFullscreen) {
+        setIsFullscreen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
+    }
+  }, [isFullscreen])
+
+  // Trigger resize event after entering or leaving fullscreen
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      window.dispatchEvent(new Event('resize'))
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [isFullscreen])
+
+  // Zoom feedback trigger
+  const triggerZoomIndicator = (radiusVal) => {
+    const defaultR = isMobile ? DEFAULT_RADIUS_MOBILE : DEFAULT_RADIUS_DESKTOP
+    const pct = Math.round((defaultR / radiusVal) * 100)
+    setZoomPercent(pct)
+    setShowZoomToast(true)
+    clearTimeout(zoomToastTimerRef.current)
+    zoomToastTimerRef.current = setTimeout(() => setShowZoomToast(false), 1400)
+  }
+
+  // Zoom In button handler
+  const handleZoomIn = () => {
+    sound.playStepChime()
+    triggerHaptic(12)
+    const next = Math.max(MIN_CAMERA_RADIUS, cameraOrbitRef.current.targetRadius - 5.5)
+    cameraOrbitRef.current.targetRadius = next
+    triggerZoomIndicator(next)
+  }
+
+  // Zoom Out button handler
+  const handleZoomOut = () => {
+    sound.playStepChime()
+    triggerHaptic(12)
+    const next = Math.min(MAX_CAMERA_RADIUS, cameraOrbitRef.current.targetRadius + 5.5)
+    cameraOrbitRef.current.targetRadius = next
+    triggerZoomIndicator(next)
+  }
+
+  // Recenter camera handler
+  const handleRecenterCamera = () => {
+    sound.playChime()
+    triggerHaptic([15, 30])
+    const defR = isMobile ? DEFAULT_RADIUS_MOBILE : DEFAULT_RADIUS_DESKTOP
+    cameraOrbitRef.current.targetTheta = DEFAULT_THETA
+    cameraOrbitRef.current.targetPhi = DEFAULT_PHI
+    cameraOrbitRef.current.targetRadius = defR
+    triggerZoomIndicator(defR)
+  }
+
+  // Sound toggle handler
+  const handleToggleSound = () => {
+    const next = sound.toggleMute()
+    setIsMuted(next)
+    triggerHaptic(15)
+    if (!next) sound.playChime()
+  }
 
   // Detect mobile
   useEffect(() => {
@@ -1417,6 +1550,226 @@ export default function SakuraIsland3D() {
     const houseLight = new THREE.PointLight(0xffbe6b, 1.8, 16)
     houseLight.position.set(0, 3.4, 4.5)
     houseGroup.add(houseLight)
+
+    // -------------------------------------------------------------
+    // 🐰💙 BOY CHARACTER (Metin waiting at home for Ayşen!)
+    // -------------------------------------------------------------
+    const boyGroup = new THREE.Group()
+    boyGroup.position.set(0.9, 1.05, 4.35)
+    boyGroup.rotation.y = 0.12
+
+    const boyBodyMat = new THREE.MeshLambertMaterial({ color: 0xfcf9f4, flatShading: true })
+    const boyScarfMat = new THREE.MeshLambertMaterial({ color: 0x3a86ff, flatShading: true })
+    const boyEyeMat = new THREE.MeshBasicMaterial({ color: 0x1d2939 })
+    const boyBlushMat = new THREE.MeshLambertMaterial({ color: 0xff8fa3 })
+    const boyHeartMat = new THREE.MeshLambertMaterial({ color: 0xff3366, flatShading: true })
+
+    // Body
+    const boyBody = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 10), boyBodyMat)
+    boyBody.position.y = 0.58
+    boyBody.castShadow = true
+    boyGroup.add(boyBody)
+
+    // Ears with boyish charm
+    const boyEarGeo = new THREE.ConeGeometry(0.22, 0.75, 6)
+    const boyEarL = new THREE.Mesh(boyEarGeo, boyBodyMat)
+    boyEarL.position.set(-0.3, 1.25, 0)
+    boyEarL.rotation.z = 0.22
+    boyEarL.castShadow = true
+    boyGroup.add(boyEarL)
+    const boyEarR = new THREE.Mesh(boyEarGeo, boyBodyMat)
+    boyEarR.position.set(0.3, 1.25, 0)
+    boyEarR.rotation.z = -0.22
+    boyEarR.castShadow = true
+    boyGroup.add(boyEarR)
+
+    // Smiling eyes
+    const boyEyeGeo = new THREE.SphereGeometry(0.065, 6, 6)
+    const boyEyeL = new THREE.Mesh(boyEyeGeo, boyEyeMat)
+    boyEyeL.position.set(-0.2, 0.65, 0.5)
+    boyGroup.add(boyEyeL)
+    const boyEyeR = boyEyeL.clone()
+    boyEyeR.position.x = 0.2
+    boyGroup.add(boyEyeR)
+
+    // Cute blush
+    const boyBlushGeo = new THREE.SphereGeometry(0.085, 6, 6)
+    const boyBlushL = new THREE.Mesh(boyBlushGeo, boyBlushMat)
+    boyBlushL.position.set(-0.32, 0.52, 0.46)
+    boyGroup.add(boyBlushL)
+    const boyBlushR = boyBlushL.clone()
+    boyBlushR.position.x = 0.32
+    boyGroup.add(boyBlushR)
+
+    // Blue scarf
+    const boyScarf = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.1, 6, 12), boyScarfMat)
+    boyScarf.position.set(0, 0.3, 0)
+    boyScarf.rotation.x = Math.PI * 0.5
+    boyGroup.add(boyScarf)
+
+    // -------------------------------------------------------------
+    // 💐 BIG ROMANTIC LUXURY FLOWER BOUQUET PRESENTED TO AYŞEN (HELD TO THE SIDE)
+    // -------------------------------------------------------------
+    const bouquetGroup = new THREE.Group()
+    bouquetGroup.position.set(-0.48, 0.32, 0.32)
+    bouquetGroup.rotation.set(-0.15, 0.3, 0.28)
+    bouquetGroup.scale.set(0.68, 0.68, 0.68)
+
+    const wrapMat = new THREE.MeshLambertMaterial({ color: 0xfceee9, flatShading: true })
+    const wrapInnerMat = new THREE.MeshLambertMaterial({ color: 0xffd6de, flatShading: true })
+    const goldRibbonMat = new THREE.MeshStandardMaterial({ color: 0xf5c042, metalness: 0.75, roughness: 0.25 })
+    const roseRedMat = new THREE.MeshLambertMaterial({ color: 0xd90429, flatShading: true })
+    const roseDeepMat = new THREE.MeshLambertMaterial({ color: 0x9b111e, flatShading: true })
+    const rosePinkMat = new THREE.MeshLambertMaterial({ color: 0xff7597, flatShading: true })
+    const roseLightPinkMat = new THREE.MeshLambertMaterial({ color: 0xffb7c5, flatShading: true })
+    const carnationWhiteMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })
+    const leafGreenMat = new THREE.MeshLambertMaterial({ color: 0x38b000, flatShading: true })
+
+    // Flared Outer & Inner Wrapping Cones
+    const coneMesh = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.88, 14, 1, true), wrapMat)
+    coneMesh.position.y = -0.18
+    coneMesh.rotation.x = Math.PI
+    coneMesh.castShadow = true
+    bouquetGroup.add(coneMesh)
+
+    const innerWrap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.84, 14, 1, true), wrapInnerMat)
+    innerWrap.position.y = -0.17
+    innerWrap.rotation.x = Math.PI
+    bouquetGroup.add(innerWrap)
+
+    // Golden Ribbon Ring & Bow Tied Around the Bouquet
+    const ribbonRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 16), goldRibbonMat)
+    ribbonRing.position.y = -0.32
+    ribbonRing.rotation.x = Math.PI * 0.5
+    bouquetGroup.add(ribbonRing)
+
+    const bowLoopL = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.035, 6, 12), goldRibbonMat)
+    bowLoopL.position.set(-0.1, -0.32, 0.23)
+    bowLoopL.rotation.y = 0.5
+    const bowLoopR = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.035, 6, 12), goldRibbonMat)
+    bowLoopR.position.set(0.1, -0.32, 0.23)
+    bowLoopR.rotation.y = -0.5
+    const bowCenter = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), goldRibbonMat)
+    bowCenter.position.set(0, -0.32, 0.26)
+    bouquetGroup.add(bowLoopL, bowLoopR, bowCenter)
+
+    // Dense Blooming Roses, Sakura & Carnations
+    const flowerSpots = [
+      { x: 0, y: 0.35, z: 0.04, scale: 0.24, mat: roseRedMat },
+      { x: -0.2, y: 0.28, z: 0.16, scale: 0.22, mat: roseDeepMat },
+      { x: 0.2, y: 0.28, z: 0.16, scale: 0.22, mat: roseRedMat },
+      { x: -0.28, y: 0.18, z: 0.0, scale: 0.2, mat: rosePinkMat },
+      { x: 0.28, y: 0.18, z: 0.0, scale: 0.2, mat: rosePinkMat },
+      { x: 0, y: 0.25, z: 0.26, scale: 0.22, mat: roseLightPinkMat },
+      { x: -0.15, y: 0.14, z: 0.3, scale: 0.18, mat: flowerYellowMat },
+      { x: 0.15, y: 0.14, z: 0.3, scale: 0.18, mat: rosePinkMat },
+      { x: 0, y: 0.36, z: -0.16, scale: 0.21, mat: carnationWhiteMat },
+      { x: -0.22, y: 0.27, z: -0.15, scale: 0.19, mat: carnationWhiteMat },
+      { x: 0.22, y: 0.27, z: -0.15, scale: 0.19, mat: roseRedMat },
+      { x: -0.33, y: 0.1, z: 0.16, scale: 0.16, mat: flowerPurpleMat },
+      { x: 0.33, y: 0.1, z: 0.16, scale: 0.16, mat: flowerPinkMat },
+      { x: 0, y: 0.09, z: 0.36, scale: 0.17, mat: roseRedMat },
+    ]
+
+    flowerSpots.forEach((f) => {
+      const fGroup = new THREE.Group()
+      fGroup.position.set(f.x, f.y, f.z)
+      const core = new THREE.Mesh(new THREE.DodecahedronGeometry(f.scale, 0), f.mat)
+      core.castShadow = true
+      fGroup.add(core)
+      const petRing = new THREE.Mesh(new THREE.TorusGeometry(f.scale * 0.75, f.scale * 0.32, 4, 8), f.mat)
+      petRing.rotation.x = Math.PI * 0.5
+      fGroup.add(petRing)
+      bouquetGroup.add(fGroup)
+    })
+
+    // Green Foliage Leaves jutting around the rim
+    const leafAngles = [0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.2, 4.9, 5.6]
+    leafAngles.forEach((a) => {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 4), leafGreenMat)
+      leaf.position.set(Math.cos(a) * 0.44, 0.08, Math.sin(a) * 0.44)
+      leaf.rotation.z = Math.cos(a) * 0.65
+      leaf.rotation.x = Math.sin(a) * 0.65
+      bouquetGroup.add(leaf)
+    })
+
+    // Fresh Garden Tomato tucked sweetly inside the bouquet!
+    const giftTomato = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), tomatoRedMat)
+    giftTomato.position.set(-0.16, 0.32, 0.18)
+    const giftStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.08, 4), bambooMat)
+    giftStem.position.set(-0.16, 0.44, 0.18)
+    bouquetGroup.add(giftTomato, giftStem)
+
+    // Little heart love note tucked into the bouquet
+    const cardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.34, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }))
+    cardMesh.position.set(0.18, 0.38, 0.16)
+    cardMesh.rotation.z = -0.22
+    cardMesh.rotation.y = 0.28
+    const cardHeart = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), boyHeartMat)
+    cardHeart.position.set(0.18, 0.45, 0.18)
+    bouquetGroup.add(cardMesh, cardHeart)
+
+    boyGroup.add(bouquetGroup)
+
+    // Waving Right Arm
+    const boyArmGroup = new THREE.Group()
+    boyArmGroup.position.set(0.48, 0.48, 0.15)
+    const boyArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.42, 6), boyBodyMat)
+    boyArmMesh.position.y = 0.18
+    boyArmGroup.add(boyArmMesh)
+    const boyHandMesh = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), boyBodyMat)
+    boyHandMesh.position.y = 0.38
+    boyArmGroup.add(boyHandMesh)
+    boyGroup.add(boyArmGroup)
+
+    // Left Arm holding the bouquet lovingly by his side
+    const boyLeftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.42, 6), boyBodyMat)
+    boyLeftArm.position.set(-0.42, 0.36, 0.18)
+    boyLeftArm.rotation.set(0.45, 0.2, 0.5)
+    boyGroup.add(boyLeftArm)
+
+    // Floating 3D Heart above head
+    const heartShape = new THREE.Shape()
+    heartShape.moveTo(0, 0)
+    heartShape.bezierCurveTo(0, 0.25, -0.3, 0.5, -0.4, 0.75)
+    heartShape.bezierCurveTo(-0.5, 1.0, -0.3, 1.25, 0, 0.9)
+    heartShape.bezierCurveTo(0.3, 1.25, 0.5, 1.0, 0.4, 0.75)
+    heartShape.bezierCurveTo(0.3, 0.5, 0, 0.25, 0, 0)
+    const heartGeo = new THREE.ExtrudeGeometry(heartShape, { depth: 0.1, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: 0.03, bevelThickness: 0.03 })
+    heartGeo.center()
+    const boyFloatingHeart = new THREE.Mesh(heartGeo, boyHeartMat)
+    boyFloatingHeart.scale.set(0.38, 0.38, 0.38)
+    boyFloatingHeart.position.set(0, 1.95, 0)
+    boyGroup.add(boyFloatingHeart)
+
+    // Name tag: "Metin 💙"
+    const makeNameTagTexture = (text) => {
+      const cv = document.createElement('canvas')
+      cv.width = 256
+      cv.height = 76
+      const ctx = cv.getContext('2d')
+      ctx.fillStyle = 'rgba(30, 12, 28, 0.88)'
+      ctx.roundRect(4, 4, 248, 68, 30)
+      ctx.fill()
+      ctx.strokeStyle = '#ffd700'
+      ctx.lineWidth = 4
+      ctx.stroke()
+      ctx.fillStyle = '#ffffff'
+      ctx.font = 'bold 30px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, 128, 38)
+      return new THREE.CanvasTexture(cv)
+    }
+
+    const nameTag = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.3, 0.38),
+      new THREE.MeshBasicMaterial({ map: makeNameTagTexture('Metin 💙 5. Ay'), transparent: true, side: THREE.DoubleSide })
+    )
+    nameTag.position.set(0, 2.35, 0)
+    boyGroup.add(nameTag)
+
+    houseGroup.add(boyGroup)
     islandGroup.add(houseGroup)
 
     // Promised Vegetable & Tomato Garden - fenced, staked, watched by a scarecrow
@@ -2208,17 +2561,86 @@ export default function SakuraIsland3D() {
       handleTapRaycast(e.clientX, e.clientY)
     }
 
-    // Pointer Drag handlers
+    // Touch Handlers for Pinch Zoom & Camera Dragging
+    const onTouchStart = (e) => {
+      if (e.target !== canvas && e.target !== container) return
+      if (e.touches.length === 2) {
+        if (e.cancelable) e.preventDefault()
+        cameraOrbitRef.current.isPinching = true
+        cameraOrbitRef.current.isDragging = false
+        cameraOrbitRef.current.wasDragging = true
+        cameraOrbitRef.current.pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        )
+        cameraOrbitRef.current.startRadius = cameraOrbitRef.current.targetRadius
+      } else if (e.touches.length === 1) {
+        const now = Date.now()
+        if (now - cameraOrbitRef.current.lastTapTime < 320) {
+          handleRecenterCamera()
+        }
+        cameraOrbitRef.current.lastTapTime = now
+
+        cameraOrbitRef.current.isDragging = true
+        cameraOrbitRef.current.wasDragging = false
+        cameraOrbitRef.current.dragStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+        cameraOrbitRef.current.startTheta = cameraOrbitRef.current.targetTheta
+        cameraOrbitRef.current.startPhi = cameraOrbitRef.current.targetPhi
+      }
+    }
+
+    const onTouchMove = (e) => {
+      if (e.touches.length === 2 && cameraOrbitRef.current.isPinching) {
+        if (e.cancelable) e.preventDefault()
+        const currentDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        )
+        if (cameraOrbitRef.current.pinchStartDist > 0) {
+          const scale = cameraOrbitRef.current.pinchStartDist / Math.max(currentDist, 1)
+          const nextRadius = Math.max(
+            MIN_CAMERA_RADIUS,
+            Math.min(MAX_CAMERA_RADIUS, cameraOrbitRef.current.startRadius * scale)
+          )
+          cameraOrbitRef.current.targetRadius = nextRadius
+          triggerZoomIndicator(nextRadius)
+        }
+      } else if (e.touches.length === 1 && cameraOrbitRef.current.isDragging) {
+        const dx = e.touches[0].clientX - cameraOrbitRef.current.dragStart.x
+        const dy = e.touches[0].clientY - cameraOrbitRef.current.dragStart.y
+        if (Math.hypot(dx, dy) > 8) {
+          cameraOrbitRef.current.wasDragging = true
+        }
+        cameraOrbitRef.current.targetTheta = cameraOrbitRef.current.startTheta - dx * 0.0055
+        cameraOrbitRef.current.targetPhi = Math.max(
+          0.08,
+          Math.min(Math.PI * 0.42, cameraOrbitRef.current.startPhi + dy * 0.0045)
+        )
+      }
+    }
+
+    const onTouchEnd = (e) => {
+      if (e.touches.length < 2) {
+        cameraOrbitRef.current.isPinching = false
+      }
+      if (e.touches.length === 0) {
+        cameraOrbitRef.current.isDragging = false
+      }
+    }
+
+    // Pointer Drag handlers for Mouse
     const onPointerDown = (e) => {
+      if (e.pointerType === 'touch') return
       if (e.target !== canvas && e.target !== container) return
       cameraOrbitRef.current.isDragging = true
       cameraOrbitRef.current.wasDragging = false
       cameraOrbitRef.current.dragStart = { x: e.clientX, y: e.clientY }
-      cameraOrbitRef.current.startTheta = cameraOrbitRef.current.theta
-      cameraOrbitRef.current.startPhi = cameraOrbitRef.current.phi
+      cameraOrbitRef.current.startTheta = cameraOrbitRef.current.targetTheta
+      cameraOrbitRef.current.startPhi = cameraOrbitRef.current.targetPhi
     }
 
     const onPointerMove = (e) => {
+      if (e.pointerType === 'touch') return
       if (!cameraOrbitRef.current.isDragging) return
       const dx = e.clientX - cameraOrbitRef.current.dragStart.x
       const dy = e.clientY - cameraOrbitRef.current.dragStart.y
@@ -2227,18 +2649,37 @@ export default function SakuraIsland3D() {
         cameraOrbitRef.current.wasDragging = true
       }
 
-      cameraOrbitRef.current.theta = cameraOrbitRef.current.startTheta - dx * 0.0055
-      cameraOrbitRef.current.phi = Math.max(
+      cameraOrbitRef.current.targetTheta = cameraOrbitRef.current.startTheta - dx * 0.0055
+      cameraOrbitRef.current.targetPhi = Math.max(
         0.08,
         Math.min(Math.PI * 0.42, cameraOrbitRef.current.startPhi + dy * 0.0045)
       )
     }
 
-    const onPointerUp = () => {
+    const onPointerUp = (e) => {
+      if (e.pointerType === 'touch') return
       cameraOrbitRef.current.isDragging = false
     }
 
+    // Mouse Wheel Zoom
+    const onWheel = (e) => {
+      if (e.target !== canvas && e.target !== container) return
+      e.preventDefault()
+      const zoomDelta = e.deltaY * 0.035
+      const nextRadius = Math.max(
+        MIN_CAMERA_RADIUS,
+        Math.min(MAX_CAMERA_RADIUS, cameraOrbitRef.current.targetRadius + zoomDelta)
+      )
+      cameraOrbitRef.current.targetRadius = nextRadius
+      triggerZoomIndicator(nextRadius)
+    }
+
     canvas.addEventListener('click', handleCanvasClick)
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    container.addEventListener('touchstart', onTouchStart, { passive: false })
+    window.addEventListener('touchmove', onTouchMove, { passive: false })
+    window.addEventListener('touchend', onTouchEnd)
+    window.addEventListener('touchcancel', onTouchEnd)
     window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
@@ -2374,6 +2815,16 @@ export default function SakuraIsland3D() {
       }
       petalGeo.attributes.position.needsUpdate = true
 
+      // Metin (Boy Character) idle waving & floating heart animation at Stop 5
+      if (boyGroup && boyArmGroup && boyFloatingHeart && bouquetGroup) {
+        boyGroup.position.y = 1.05 + Math.sin(elapsedTime * 2.5) * 0.03
+        boyArmGroup.rotation.z = -0.3 + Math.sin(elapsedTime * 4.5) * 0.45
+        bouquetGroup.rotation.z = 0.28 + Math.sin(elapsedTime * 2.5) * 0.03
+        bouquetGroup.position.y = 0.32 + Math.sin(elapsedTime * 2.5) * 0.02
+        boyFloatingHeart.rotation.y = elapsedTime * 1.8
+        boyFloatingHeart.position.y = 1.95 + Math.sin(elapsedTime * 3.0) * 0.08
+      }
+
       // Memory Crystals animation & pickup
       crystalMeshes.forEach((cm) => {
         if (!cm.collected) {
@@ -2389,12 +2840,14 @@ export default function SakuraIsland3D() {
             moveBeaconToNext()
             createBurst(cm.group.position, JOURNEY_STOPS.find((s) => s.id === cm.id)?.color)
             sound.playCrystalShimmer(cm.id)
+            triggerHaptic([25, 40, 30])
 
             setCollectedCrystals((prev) => {
               const next = [...new Set([...prev, cm.id])]
               if (next.length === JOURNEY_STOPS.length) {
                 setTimeout(() => {
                   sound.playFanfare()
+                  triggerHaptic([40, 60, 40, 60, 80])
                   setShowVictory(true)
                 }, 1000)
               }
@@ -2514,12 +2967,16 @@ export default function SakuraIsland3D() {
       earL.rotation.z = 0.2 + (playerState.isMoving ? Math.sin(elapsedTime * 14) * 0.15 : 0)
       earR.rotation.z = -0.2 - (playerState.isMoving ? Math.sin(elapsedTime * 14) * 0.15 : 0)
 
-      // Smooth Follow Camera Orbit
+      // Smooth Follow Camera Orbit with damping
       cameraTarget.lerp(new THREE.Vector3(playerState.pos.x, playerState.pos.y + 1.2, playerState.pos.z), 0.08)
+
+      cameraOrbitRef.current.theta += (cameraOrbitRef.current.targetTheta - cameraOrbitRef.current.theta) * 0.18
+      cameraOrbitRef.current.phi += (cameraOrbitRef.current.targetPhi - cameraOrbitRef.current.phi) * 0.18
+      cameraOrbitRef.current.radius += (cameraOrbitRef.current.targetRadius - cameraOrbitRef.current.radius) * 0.18
 
       const orbitTheta = cameraOrbitRef.current.theta
       const orbitPhi = cameraOrbitRef.current.phi
-      const orbitRadius = isMobile ? 32 : 38
+      const orbitRadius = cameraOrbitRef.current.radius
 
       camera.position.x = cameraTarget.x + orbitRadius * Math.sin(orbitTheta) * Math.cos(orbitPhi)
       camera.position.y = cameraTarget.y + orbitRadius * Math.sin(orbitPhi) + 3.8
@@ -2527,10 +2984,21 @@ export default function SakuraIsland3D() {
 
       camera.lookAt(cameraTarget)
 
+      // Periodic Radar Position State Sync (~12 fps)
+      if (elapsedTime - lastRadarUpdate > 0.08) {
+        lastRadarUpdate = elapsedTime
+        setRadarPos({
+          x: playerState.pos.x,
+          z: playerState.pos.z,
+          angle: playerState.facingAngle,
+        })
+      }
+
       // Render
       renderer.render(scene, camera)
     }
 
+    let lastRadarUpdate = 0
     animate()
 
     // Cleanup
@@ -2538,6 +3006,11 @@ export default function SakuraIsland3D() {
       cancelAnimationFrame(animationFrameId)
       resizeObserver.disconnect()
       canvas.removeEventListener('click', handleCanvasClick)
+      canvas.removeEventListener('wheel', onWheel)
+      container.removeEventListener('touchstart', onTouchStart)
+      window.removeEventListener('touchmove', onTouchMove)
+      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchcancel', onTouchEnd)
       window.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
@@ -2587,14 +3060,8 @@ export default function SakuraIsland3D() {
     joystickInputRef.current = { x: 0, y: 0 }
   }
 
-  const handleRecenterCamera = () => {
-    sound.playChime()
-    cameraOrbitRef.current.theta = Math.PI * 0.05
-    cameraOrbitRef.current.phi = Math.PI * 0.24
-  }
-
   return (
-    <div className="sakura-island-3d-wrapper" ref={containerRef}>
+    <div className={`sakura-island-3d-wrapper ${isFullscreen ? 'is-fullscreen' : ''}`} ref={containerRef}>
       {/* 3D WebGL Canvas */}
       <canvas ref={canvasRef} className="sakura-3d-canvas" />
 
@@ -2649,7 +3116,7 @@ export default function SakuraIsland3D() {
         )}
       </AnimatePresence>
 
-      {/* Top HUD: Milestone Tracker & Next Destination Guide */}
+      {/* Top HUD: Milestone Tracker & Controls Toolbar */}
       <div className="island-hud-header">
         <div className="hud-left-group">
           <div className="crystal-tracker-pill">
@@ -2683,11 +3150,54 @@ export default function SakuraIsland3D() {
           </div>
         </div>
 
+        {/* Right HUD Toolbar */}
         <div className="hud-actions-right">
+          {/* Zoom Buttons Group */}
+          <div className="hud-zoom-pill-group" title="Kamera Yakınlaştırma">
+            <button
+              className="hud-action-btn hud-zoom-btn"
+              onClick={handleZoomIn}
+              title="Yakınlaş (+)"
+              aria-label="Yakınlaş"
+            >
+              ➕
+            </button>
+            <button
+              className="hud-action-btn hud-zoom-btn"
+              onClick={handleZoomOut}
+              title="Uzaklaş (-)"
+              aria-label="Uzaklaş"
+            >
+              ➖
+            </button>
+          </div>
+
+          {/* Recenter Camera */}
           <button
-            className="hud-logbook-btn"
+            className="hud-action-btn"
+            onClick={handleRecenterCamera}
+            title="Kamerayı Sıfırla"
+            aria-label="Kamerayı Sıfırla"
+          >
+            🎥 Sıfırla
+          </button>
+
+          {/* Sound Mute / Unmute */}
+          <button
+            className={`hud-action-btn ${isMuted ? 'muted' : ''}`}
+            onClick={handleToggleSound}
+            title={isMuted ? 'Sesi Aç' : 'Sesi Kapat'}
+            aria-label={isMuted ? 'Sesi Aç' : 'Sesi Kapat'}
+          >
+            {isMuted ? '🔇' : '🔊'}
+          </button>
+
+          {/* Hatıra Günlüğü */}
+          <button
+            className="hud-action-btn hud-logbook-btn"
             onClick={() => {
               sound.playKoto(2)
+              triggerHaptic(15)
               setShowLogbook(true)
             }}
             title="Hatıra Günlüğü"
@@ -2695,14 +3205,92 @@ export default function SakuraIsland3D() {
             📖 Günlük
           </button>
 
+          {/* Fullscreen / Immersive View Toggle */}
           <button
-            className="hud-recenter-btn"
-            onClick={handleRecenterCamera}
-            title="Kamerayı Sıfırla"
-            aria-label="Kamerayı Sıfırla"
+            className={`hud-action-btn hud-fullscreen-btn ${isFullscreen ? 'active' : ''}`}
+            onClick={toggleFullscreen}
+            title={isFullscreen ? 'Küçült (Esc)' : 'Tam Ekran Odak Modu'}
+            aria-label={isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran'}
           >
-            🎥 Sıfırla
+            {isFullscreen ? '🗕 Küçült' : '⛶ Tam Ekran'}
           </button>
+        </div>
+      </div>
+
+      {/* Floating Zoom Toast Badge */}
+      <AnimatePresence>
+        {showZoomToast && (
+          <motion.div
+            className="zoom-toast-badge"
+            initial={{ opacity: 0, scale: 0.85, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.85, y: -8 }}
+            transition={{ duration: 0.2 }}
+          >
+            🔍 Yakınlaşma: %{zoomPercent}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Aesthetic Island Mini-Radar (Ada Radarı) */}
+      <div className={`island-mini-radar-wrap ${showRadar ? '' : 'minimized'}`} title="Sakura Adası Mini Haritası">
+        <div className="mini-radar-disk">
+          <span className="radar-north-tag">K</span>
+          
+          {/* Island outline & river path */}
+          <svg className="radar-svg-layer" viewBox="0 0 88 88">
+            <circle cx="44" cy="44" r="37" className="radar-island-rim" />
+            <path
+              d="M 51.5 11.5 Q 46.5 21.5 39 29 Q 31 37 31 43 Q 31 51 40 54 Q 50 61.5 56.5 74"
+              className="radar-river-path"
+            />
+          </svg>
+
+          {/* Journey Stop blips on Radar */}
+          {JOURNEY_STOPS.map((s) => {
+            const sx = 44 + s.pos[0] * 0.47
+            const sy = 44 + s.pos[2] * 0.47
+            const isCollected = collectedCrystals.includes(s.id)
+            const isNext = nextStop?.id === s.id
+            return (
+              <div
+                key={s.id}
+                className={`radar-stop-blip ${isCollected ? 'collected' : ''} ${isNext ? 'next-target' : ''}`}
+                style={{
+                  left: `${sx}px`,
+                  top: `${sy}px`,
+                  '--blip-color': s.lightColor,
+                }}
+                title={s.guideHint}
+              >
+                {isCollected ? (
+                  <span className="radar-blip-heart">💖</span>
+                ) : (
+                  <span className="radar-blip-dot" />
+                )}
+                {isNext && <span className="radar-ping-ring" />}
+              </div>
+            )
+          })}
+
+          {/* Player Bunny Blip with Heading Arrow */}
+          <div
+            className="radar-player-blip"
+            style={{
+              left: `${44 + radarPos.x * 0.47}px`,
+              top: `${44 + radarPos.z * 0.47}px`,
+            }}
+          >
+            <div
+              className="radar-player-pointer"
+              style={{
+                transform: `rotate(${-(radarPos.angle * 180) / Math.PI}deg)`,
+              }}
+            >
+              <div className="radar-pointer-cone" />
+            </div>
+            <div className="radar-bunny-dot">🐰</div>
+          </div>
         </div>
       </div>
 

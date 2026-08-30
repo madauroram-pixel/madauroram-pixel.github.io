@@ -32,7 +32,17 @@ const CHAPTERS = [
 export default function App() {
   const deck = useRef(null)
   const [active, setActive] = useState(0)
-  const [currentMonth, setCurrentMonth] = useState('month4')
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash.toLowerCase()
+      if (hash.includes('month5') || hash.includes('5')) return 'month5'
+      const search = new URLSearchParams(window.location.search)
+      if (search.get('month') === 'month5' || search.get('month') === '5') return 'month5'
+      const saved = localStorage.getItem('selected_month')
+      if (saved === 'month5' || saved === 'month4') return saved
+    }
+    return 'month4'
+  })
   const [isMonthModalOpen, setIsMonthModalOpen] = useState(false)
 
   useEffect(() => {
@@ -62,9 +72,13 @@ export default function App() {
     return () => io.disconnect()
   }, [currentMonth])
 
-  // Scroll to top when switching months
+  // Scroll to top when switching months and persist choice
   const handleSelectMonth = (monthId) => {
     setCurrentMonth(monthId)
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('selected_month', monthId)
+      window.location.hash = monthId
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
