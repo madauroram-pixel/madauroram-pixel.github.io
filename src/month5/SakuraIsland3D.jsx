@@ -91,6 +91,39 @@ const JOURNEY_STOPS = [
   },
 ]
 
+const RIVER_CONTROL = [
+  [15, -65],
+  [5, -45],
+  [-10, -30],
+  [-26, -14],
+  [-8, -2],
+  [-5, 20],
+  [12, 35],
+  [25, 60],
+]
+
+const riverCurveStatic = new THREE.CatmullRomCurve3(
+  RIVER_CONTROL.map(([x, z]) => new THREE.Vector3(x, 0, z))
+)
+const RIVER_SAMPLES = riverCurveStatic.getPoints(90)
+
+const distToRiver = (x, z) => {
+  let min = Infinity
+  for (let i = 0; i < RIVER_SAMPLES.length; i++) {
+    const p = RIVER_SAMPLES[i]
+    const dx = x - p.x
+    const dz = z - p.z
+    const d = dx * dx + dz * dz
+    if (d < min) min = d
+  }
+  return Math.sqrt(min)
+}
+
+const smooth01 = (t) => {
+  const c = Math.min(1, Math.max(0, t))
+  return c * c * (3 - 2 * c)
+}
+
 // -------------------------------------------------------------
 // UNIFIED ORGANIC TERRAIN HEIGHT FUNCTION (No harsh cylinder blocks!)
 // -------------------------------------------------------------
@@ -98,11 +131,16 @@ export function getTerrainHeight(x, z) {
   const dist = Math.hypot(x, z)
   if (dist > 76.0) return -12.0
 
-  // Base gentle rolling meadow waves
+  const dR = distToRiver(x, z)
+  const dLake = Math.hypot(x + 26, z + 14)
+
+  // Calm the meadow waves near water so shorelines read cleanly
+  const calm = Math.min(smooth01(dR / 7), 0.1 + 0.9 * smooth01((dLake - 6) / 14))
   let h =
-    Math.sin(x * 0.045) * 0.75 +
-    Math.cos(z * 0.045) * 0.75 +
-    Math.sin(x * 0.09 + z * 0.08) * 0.45
+    (Math.sin(x * 0.045) * 0.75 +
+      Math.cos(z * 0.045) * 0.75 +
+      Math.sin(x * 0.09 + z * 0.08) * 0.45) *
+    (0.15 + 0.85 * calm)
 
   // 1. Entrance Gate Plateau (South: [0, 60])
   const dEntrance = Math.hypot(x - 0, z - 60)
@@ -122,28 +160,31 @@ export function getTerrainHeight(x, z) {
     h += Math.cos((dAnkara / 22) * (Math.PI / 2)) * 2.8
   }
 
-  // 4. Kimbap Lake Basin ([-26, -14]) - smooth dip for the lotus pond
-  const dLake = Math.hypot(x - (-26), z - (-14))
-  if (dLake < 15) {
-    h -= Math.cos((dLake / 15) * (Math.PI / 2)) * 1.4
-  }
-
-  // 5. Adana Lakeside Promenade ([-52, -46]) - scenic coastal slope
+  // 4. Adana Lakeside Promenade ([-52, -46]) - scenic coastal slope
   const dAdana = Math.hypot(x - (-52), z - (-46))
   if (dAdana < 20) {
     h += Math.cos((dAdana / 20) * (Math.PI / 2)) * 2.2
   }
 
-  // 6. Grand Sakura Mountain ([36, 28]) - majestic high peak
+  // 5. Grand Sakura Mountain ([36, 28]) - majestic high peak
   const dSakura = Math.hypot(x - 36, z - 28)
   if (dSakura < 25) {
     h += Math.cos((dSakura / 25) * (Math.PI / 2)) * 4.6
   }
 
-  // 7. Asian Dream House Hill ([48, -42]) - elevated tea garden plateau
+  // 6. Asian Dream House Hill ([48, -42]) - elevated tea garden plateau
   const dHouse = Math.hypot(x - 48, z - (-42))
   if (dHouse < 26) {
     h += Math.cos((dHouse / 26) * (Math.PI / 2)) * 4.2
+  }
+
+  // Carved river channel
+  h -= (1 - smooth01(dR / 5.5)) * 1.0
+
+  // Lotus lake bowl + raised dry shore ring
+  h -= (1 - smooth01(dLake / 16)) * 1.2
+  if (dLake > 13 && dLake < 21) {
+    h += Math.sin(((dLake - 13) / 8) * Math.PI) * 0.55
   }
 
   // Smooth island cliff rim drop
@@ -170,8 +211,11 @@ export default function SakuraIsland3D() {
   const [showLogbook, setShowLogbook] = useState(false)
   const [showVictory, setShowVictory] = useState(false)
   const [showGuide, setShowGuide] = useState(true)
-  const [isMobile, setIsMobile] = useState(false)
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && (window.innerWidth <= 768 || 'ontouchstart' in window)
+  )
   const [currentDestination, setCurrentDestination] = useState(JOURNEY_STOPS[0].guideHint)
+  const nextStop = JOURNEY_STOPS.find((s) => !collectedCrystals.includes(s.id))
 
   // Joystick Touch State
   const [touchActive, setTouchActive] = useState(false)
@@ -335,6 +379,7 @@ export default function SakuraIsland3D() {
       opacity: 0.88,
       roughness: 0.05,
       metalness: 0.15,
+      side: THREE.DoubleSide,
     })
     const sakuraWoodMat = new THREE.MeshLambertMaterial({ color: 0x4f3731, flatShading: true })
     const sakuraFoliageMat = new THREE.MeshLambertMaterial({ color: 0xffa8be, flatShading: true })
@@ -357,13 +402,35 @@ export default function SakuraIsland3D() {
     const walkableMeshes = []
     const islandGroup = new THREE.Group()
     scene.add(islandGroup)
+    const dummy = new THREE.Object3D()
+
+    const makePlaqueTexture = (kanji, label) => {
+      const cv = document.createElement('canvas')
+      cv.width = 256
+      cv.height = 160
+      const ctx = cv.getContext('2d')
+      ctx.fillStyle = '#f7ead2'
+      ctx.fillRect(0, 0, 256, 160)
+      ctx.strokeStyle = '#7a4a2b'
+      ctx.lineWidth = 12
+      ctx.strokeRect(6, 6, 244, 148)
+      ctx.fillStyle = '#40271a'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = '76px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif'
+      ctx.fillText(kanji, 128, 62)
+      ctx.fillStyle = '#8a5a3a'
+      ctx.font = '26px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif'
+      ctx.fillText(label, 128, 126)
+      return new THREE.CanvasTexture(cv)
+    }
 
     // -------------------------------------------------------------
     // 4. UNIFIED FULLY-SUBDIVIDED RADIAL TERRAIN (No flat discs or folded spikes!)
     // -------------------------------------------------------------
     const R_MAX = 76.0
-    const RINGS = 38
-    const SECTORS = 64
+    const RINGS = 60
+    const SECTORS = 128
 
     // A. Top Grass Terrain Mesh (Subdivided concentric rings with single center vertex)
     const terrainPositions = []
@@ -557,92 +624,259 @@ export default function SakuraIsland3D() {
       new THREE.Vector3(5, getTerrainHeight(5, -45) + 0.02, -45),
       new THREE.Vector3(-10, getTerrainHeight(-10, -30) + 0.02, -30),
       new THREE.Vector3(-26, getTerrainHeight(-26, -14) + 0.02, -14), // feeds Lotus Lake
-      new THREE.Vector3(-15, getTerrainHeight(-15, 5) + 0.02, 5),
+      new THREE.Vector3(-8, getTerrainHeight(-8, -2) + 0.02, -2),
       new THREE.Vector3(-5, getTerrainHeight(-5, 20) + 0.02, 20),
       new THREE.Vector3(12, getTerrainHeight(12, 35) + 0.02, 35),
       new THREE.Vector3(25, getTerrainHeight(25, 60) + 0.02, 60),
     ])
 
-    const riverPoints = riverCurve.getPoints(50)
+    const riverPoints = riverCurve.getPoints(60)
     for (let r = 0; r < riverPoints.length - 1; r++) {
       const pA = riverPoints[r]
       const pB = riverPoints[r + 1]
       const dist = pA.distanceTo(pB)
       const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5)
 
-      const riverSegment = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.15, dist + 0.4), riverWaterMat)
-      riverSegment.position.copy(mid)
-      riverSegment.lookAt(pB)
+      const yA = getTerrainHeight(pA.x, pA.z) + 0.55
+      const yB = getTerrainHeight(pB.x, pB.z) + 0.55
+      const riverSegment = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, dist + 0.5), riverWaterMat)
+      riverSegment.position.set(mid.x, (yA + yB) / 2, mid.z)
+      riverSegment.lookAt(pB.x, yB, pB.z)
       islandGroup.add(riverSegment)
 
-      // Riverbank stones
+      // Riverbank stones, offset perpendicular to the flow
       if (r % 2 === 0) {
         const rStone = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.4, 0),
           mossRockMat
         )
-        const side = r % 4 === 0 ? 2.8 : -2.8
-        const sx = mid.x + side
-        const sz = mid.z
+        const side = r % 4 === 0 ? 3.1 : -3.1
+        const dirX = (pB.x - pA.x) / dist
+        const dirZ = (pB.z - pA.z) / dist
+        const sx = mid.x - dirZ * side
+        const sz = mid.z + dirX * side
         rStone.position.set(sx, getTerrainHeight(sx, sz) + 0.25, sz)
         islandGroup.add(rStone)
       }
     }
 
-    // Small Wooden Footbridges Crossing the River
-    const footbridgeSpots = [
-      { x: -5, z: 20, rot: Math.PI * 0.3 },
-      { x: 15, z: -60, rot: Math.PI * 0.4 },
-    ]
-    footbridgeSpots.forEach(({ x, z, rot }) => {
-      const fy = getTerrainHeight(x, z)
-      const fBridge = new THREE.Group()
-      fBridge.position.set(x, fy + 0.15, z)
-      fBridge.rotation.y = rot
-      for (let b = -4; b <= 4; b++) {
-        const bPlank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.4), woodDeckMat)
-        bPlank.position.set(0, Math.cos((b / 4) * (Math.PI / 2.5)) * 0.25, b * 0.42)
-        fBridge.add(bPlank)
+    // Waterfall where the river spills off the southern cliff
+    const wfA = riverPoints[0]
+    const wfB = riverPoints[1]
+    const wfDir = new THREE.Vector3().subVectors(wfB, wfA).normalize()
+    const wf = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 7), riverWaterMat)
+    wf.position.set(wfA.x - wfDir.x * 2.0, getTerrainHeight(wfA.x, wfA.z) - 3.0, wfA.z - wfDir.z * 2.0)
+    wf.rotation.y = Math.atan2(-wfDir.x, -wfDir.z)
+    islandGroup.add(wf)
+    const foam = new THREE.Mesh(
+      new THREE.SphereGeometry(1.6, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xdff7ff, transparent: true, opacity: 0.5 })
+    )
+    foam.scale.set(1.8, 0.35, 1.0)
+    foam.position.set(wf.position.x - wfDir.x * 0.8, getTerrainHeight(wfA.x, wfA.z) - 6.2, wf.position.z - wfDir.z * 0.8)
+    islandGroup.add(foam)
+
+    const bridgeZones = []
+
+    const buildArchedBridge = ({ x, z, rotY, length, width, arch, plankMat = woodDeckMat, railMat = timberMat, lanterns = false }) => {
+      const g = new THREE.Group()
+      const dirX = Math.sin(rotY)
+      const dirZ = Math.cos(rotY)
+      const ax = x - (dirX * length) / 2
+      const az = z - (dirZ * length) / 2
+      const bx = x + (dirX * length) / 2
+      const bz = z + (dirZ * length) / 2
+      const baseY = Math.max(getTerrainHeight(ax, az), getTerrainHeight(bx, bz))
+      g.position.set(x, baseY, z)
+      g.rotation.y = rotY
+
+      const half = length / 2
+      const plankCount = Math.max(8, Math.round(length / 0.55))
+      for (let i = 0; i < plankCount; i++) {
+        const t = (i / (plankCount - 1)) * 2 - 1
+        const py = Math.cos((t * Math.PI) / 2) * arch + 0.1
+        const slope = (-Math.sin((t * Math.PI) / 2) * (Math.PI / 2) * arch) / half
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, length / plankCount + 0.06), plankMat)
+        plank.position.set(0, py, t * half)
+        plank.rotation.x = -Math.atan(slope)
+        plank.castShadow = true
+        plank.receiveShadow = true
+        g.add(plank)
       }
-      const bRailL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 3.8), timberMat)
-      bRailL.position.set(-1.1, 0.45, 0)
-      fBridge.add(bRailL)
-      const bRailR = bRailL.clone()
-      bRailR.position.x = 1.1
-      fBridge.add(bRailR)
-      islandGroup.add(fBridge)
-    })
+
+      for (const side of [-1, 1]) {
+        const postCount = Math.max(3, Math.round(length / 2.2))
+        let prevTop = null
+        for (let i = 0; i <= postCount; i++) {
+          const t = (i / postCount) * 2 - 1
+          const py = Math.cos((t * Math.PI) / 2) * arch + 0.1
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.85, 0.12), railMat)
+          post.position.set(side * (width / 2 - 0.06), py + 0.42, t * half)
+          post.castShadow = true
+          g.add(post)
+          const top = { y: py + 0.85, z: t * half }
+          if (prevTop) {
+            const segLen = Math.hypot(top.z - prevTop.z, top.y - prevTop.y)
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, segLen + 0.1), railMat)
+            rail.position.set(side * (width / 2 - 0.06), (top.y + prevTop.y) / 2, (top.z + prevTop.z) / 2)
+            rail.rotation.x = -Math.atan2(top.y - prevTop.y, top.z - prevTop.z)
+            rail.castShadow = true
+            g.add(rail)
+          }
+          prevTop = top
+        }
+      }
+
+      for (const t of [-0.45, 0, 0.45]) {
+        const py = Math.cos((t * Math.PI) / 2) * arch + 0.1
+        for (const side of [-1, 1]) {
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.6, 6), timberMat)
+          pier.position.set(side * (width / 2 - 0.2), py - 1.3, t * half)
+          g.add(pier)
+        }
+      }
+
+      for (const t of [-1, 1]) {
+        const abut = new THREE.Mesh(new THREE.BoxGeometry(width + 0.9, 1.1, 1.8), stonePathDarkMat)
+        abut.position.set(0, -0.45, t * (half + 0.5))
+        g.add(abut)
+      }
+
+      if (lanterns) {
+        for (const t of [-0.5, 0.5]) {
+          const py = Math.cos((t * Math.PI) / 2) * arch + 0.1
+          for (const side of [-1, 1]) {
+            const lPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6), timberMat)
+            lPost.position.set(side * (width / 2 - 0.06), py + 1.1, t * half)
+            g.add(lPost)
+            const lGlow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.22), lanternGlowMat)
+            lGlow.position.set(side * (width / 2 - 0.06), py + 1.45, t * half)
+            g.add(lGlow)
+          }
+        }
+      }
+
+      bridgeZones.push({ midX: x, midZ: z, dirX, dirZ, halfLen: half, halfW: width / 2 + 0.4, baseY, arch })
+      islandGroup.add(g)
+      return g
+    }
+
+    // Standing height: bridge decks win over raw terrain so the bunny walks ON bridges
+    const getBridgeDeckY = (x, z) => {
+      for (let i = 0; i < bridgeZones.length; i++) {
+        const zn = bridgeZones[i]
+        const relX = x - zn.midX
+        const relZ = z - zn.midZ
+        const along = relX * zn.dirX + relZ * zn.dirZ
+        const perp = -relX * zn.dirZ + relZ * zn.dirX
+        if (Math.abs(along) <= zn.halfLen + 0.8 && Math.abs(perp) <= zn.halfW) {
+          const t = Math.max(-1, Math.min(1, along / zn.halfLen))
+          return zn.baseY + Math.cos((t * Math.PI) / 2) * zn.arch + 0.1
+        }
+      }
+      return null
+    }
+
+    const getGroundHeight = (x, z) => {
+      const deck = getBridgeDeckY(x, z)
+      const terra = getTerrainHeight(x, z)
+      return deck !== null ? Math.max(deck, terra) : terra
+    }
+
+    const isInWater = (x, z) => {
+      if (getBridgeDeckY(x, z) !== null) return false
+      if (Math.hypot(x + 26, z + 14) < 12.5) return true
+      for (let i = 0; i < RIVER_SAMPLES.length; i += 2) {
+        const s = RIVER_SAMPLES[i]
+        const ddx = x - s.x
+        const ddz = z - s.z
+        if (ddx * ddx + ddz * ddz < 2.3 * 2.3) return true
+      }
+      return false
+    }
+
+    const riverTangentAngle = (x, z) => {
+      let best = 0
+      let bestD = Infinity
+      for (let i = 0; i < RIVER_SAMPLES.length; i++) {
+        const d = (RIVER_SAMPLES[i].x - x) ** 2 + (RIVER_SAMPLES[i].z - z) ** 2
+        if (d < bestD) {
+          bestD = d
+          best = i
+        }
+      }
+      const a = RIVER_SAMPLES[Math.max(0, best - 1)]
+      const b = RIVER_SAMPLES[Math.min(RIVER_SAMPLES.length - 1, best + 1)]
+      return Math.atan2(b.x - a.x, b.z - a.z)
+    }
+
+    for (const [fx, fz] of [
+      [-5, 20],
+      [15, -60],
+    ]) {
+      buildArchedBridge({
+        x: fx,
+        z: fz,
+        rotY: riverTangentAngle(fx, fz) + Math.PI / 2,
+        length: 10,
+        width: 2.3,
+        arch: 0.7,
+      })
+    }
 
     // -------------------------------------------------------------
     // CHRONOLOGICAL STORY PROPS (Placed cleanly on terrain)
     // -------------------------------------------------------------
 
-    // 1. Entrance Torii Gate (South: [0, 60])
+    // 1. Entrance Torii Gate (South: [0, 60]) - curved kasagi, black cap, plaque
+    const blackCapMat = new THREE.MeshLambertMaterial({ color: 0x2b2b33, flatShading: true })
     const entranceY = getTerrainHeight(0, 60)
     const mainTorii = new THREE.Group()
     mainTorii.position.set(0, entranceY, 60.0)
-    const pGeo = new THREE.CylinderGeometry(0.45, 0.52, 7.5, 8)
+    const pGeo = new THREE.CylinderGeometry(0.45, 0.55, 7.5, 10)
     const pL = new THREE.Mesh(pGeo, toriiMat)
     pL.position.set(-3.2, 3.75, 0)
+    pL.rotation.z = 0.045
     pL.castShadow = true
     mainTorii.add(pL)
     const pR = pL.clone()
     pR.position.x = 3.2
+    pR.rotation.z = -0.045
     mainTorii.add(pR)
 
-    const topB = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.65, 0.8), toriiMat)
-    topB.position.set(0, 7.2, 0)
-    topB.castShadow = true
-    mainTorii.add(topB)
+    const baseL = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.7, 8), stonePathDarkMat)
+    baseL.position.set(-3.2, 0.3, 0)
+    mainTorii.add(baseL)
+    const baseR = baseL.clone()
+    baseR.position.x = 3.2
+    mainTorii.add(baseR)
 
-    const upB = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.35, 0.9), timberMat)
-    upB.position.set(0, 7.7, 0)
-    upB.castShadow = true
-    mainTorii.add(upB)
+    const kasagiMid = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.6, 0.95), toriiMat)
+    kasagiMid.position.set(0, 7.25, 0)
+    kasagiMid.castShadow = true
+    mainTorii.add(kasagiMid)
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.95), toriiMat)
+      wing.position.set(s * 4.6, 7.45, 0)
+      wing.rotation.z = s * 0.22
+      wing.castShadow = true
+      mainTorii.add(wing)
+    }
+    const shiaki = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.28, 1.05), blackCapMat)
+    shiaki.position.set(0, 7.72, 0)
+    shiaki.castShadow = true
+    mainTorii.add(shiaki)
 
-    const subB = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.3, 0.4), toriiMat)
+    const subB = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.32, 0.42), toriiMat)
     subB.position.set(0, 5.8, 0)
     mainTorii.add(subB)
+
+    const gakuzuka = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 1.3, 0.16),
+      new THREE.MeshBasicMaterial({ map: makePlaqueTexture('縁', 'SAKURA ADASI') })
+    )
+    gakuzuka.position.set(0, 6.55, 0)
+    mainTorii.add(gakuzuka)
     islandGroup.add(mainTorii)
 
     // 2. STOP 0: Aralık 2024 · Kahve Masası ([-16, 46])
@@ -680,6 +914,21 @@ export default function SakuraIsland3D() {
       steamPuffs.push({ mesh: puff, offset: s * 0.8, cupX: s < 3 ? -0.35 : 0.35, cupZ: s < 3 ? 0.15 : -0.15 })
     }
 
+    // Traditional red wagasa umbrella shading the first coffee table
+    const umbrellaPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), timberMat)
+    umbrellaPole.position.set(0, 1.6, 0)
+    coffeeGroup.add(umbrellaPole)
+    const umbrellaCanopy = new THREE.Mesh(
+      new THREE.ConeGeometry(2.3, 0.85, 10, 1, true),
+      new THREE.MeshLambertMaterial({ color: 0xd93838, flatShading: true, side: THREE.DoubleSide })
+    )
+    umbrellaCanopy.position.set(0, 2.85, 0)
+    umbrellaCanopy.castShadow = true
+    coffeeGroup.add(umbrellaCanopy)
+    const umbrellaTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), pagodaGoldMat)
+    umbrellaTip.position.set(0, 3.3, 0)
+    coffeeGroup.add(umbrellaTip)
+
     islandGroup.add(coffeeGroup)
 
     // 3. STOP 1: 1. Ay (02.05.2026) · Ankara Kadeh Verandası ([-44, 24])
@@ -705,9 +954,32 @@ export default function SakuraIsland3D() {
     glass2.position.set(-43.5, ankaraY + 1.15, 23.8)
     islandGroup.add(glass2)
 
+    // Pergola with slat roof and a hanging lantern over the veranda
+    const pergolaPosts = [
+      [-3.6, -2.6],
+      [3.6, -2.6],
+      [-3.6, 2.6],
+      [3.6, 2.6],
+    ]
+    pergolaPosts.forEach(([ox, oz]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.8, 6), timberMat)
+      post.position.set(-44 + ox, ankaraY + 1.8, 24 + oz)
+      post.castShadow = true
+      islandGroup.add(post)
+    })
+    for (let sIdx = 0; sIdx < 6; sIdx++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.12, 0.35), lightWoodMat)
+      slat.position.set(-44, ankaraY + 3.25, 24 - 2.6 + sIdx * 1.04)
+      slat.castShadow = true
+      islandGroup.add(slat)
+    }
+    const ankaraLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.5, 8), lanternGlowMat)
+    ankaraLantern.position.set(-44, ankaraY + 2.7, 24)
+    islandGroup.add(ankaraLantern)
+
     // 4. STOP 2: 2. Ay (02.06.2026) · Kimbap Gölü & Kemerli Köprü ([-26, -14])
-    const pondY = getTerrainHeight(-26, -14) + 0.08
-    const pondGeo = new THREE.CylinderGeometry(14.0, 14.0, 0.4, 24)
+    const pondY = getTerrainHeight(-26, -14) + 0.95
+    const pondGeo = new THREE.CylinderGeometry(14.0, 14.0, 0.4, 32)
     const pondMesh = new THREE.Mesh(pondGeo, waterMat)
     pondMesh.position.set(-26.0, pondY, -14.0)
     islandGroup.add(pondMesh)
@@ -718,40 +990,100 @@ export default function SakuraIsland3D() {
       const rad = 4.5 + (l % 4) * 2.2
       const padMesh = new THREE.Mesh(new THREE.CircleGeometry(0.85, 8), bambooMat)
       padMesh.rotation.x = -Math.PI / 2
-      padMesh.position.set(-26.0 + Math.cos(angle) * rad, pondY + 0.05, -14.0 + Math.sin(angle) * rad)
+      padMesh.position.set(-26.0 + Math.cos(angle) * rad, pondY + 0.25, -14.0 + Math.sin(angle) * rad)
       islandGroup.add(padMesh)
 
       const lotusMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35, 0), sakuraFoliageDeepMat)
-      lotusMesh.position.set(-26.0 + Math.cos(angle) * rad, pondY + 0.25, -14.0 + Math.sin(angle) * rad)
+      lotusMesh.position.set(-26.0 + Math.cos(angle) * rad, pondY + 0.45, -14.0 + Math.sin(angle) * rad)
       islandGroup.add(lotusMesh)
     }
 
-    // Long Curved Wooden Bridge
-    const bridgeGroup = new THREE.Group()
-    bridgeGroup.position.set(-26.0, pondY + 0.15, -14.0)
-    bridgeGroup.rotation.y = Math.PI * 0.32
-    for (let i = -10; i <= 10; i++) {
-      const plankGeo = new THREE.BoxGeometry(3.0, 0.18, 0.6)
-      const plankMesh = new THREE.Mesh(plankGeo, woodDeckMat)
-      const curve = Math.cos((i / 10) * (Math.PI / 2.2)) * 1.1
-      plankMesh.position.set(0, curve, i * 0.6)
-      plankMesh.receiveShadow = true
-      plankMesh.castShadow = true
-      bridgeGroup.add(plankMesh)
+    // Pebble shore ring + reed tufts around the pond
+    for (let s = 0; s < 26; s++) {
+      const ang = (s / 26) * Math.PI * 2
+      const rr = 14.4 + (s % 3) * 0.35
+      const sx = -26 + Math.cos(ang) * rr
+      const sz = -14 + Math.sin(ang) * rr
+      const shoreStone = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.35 + (s % 4) * 0.12, 0),
+        s % 3 === 0 ? mossRockMat : rockMat
+      )
+      shoreStone.position.set(sx, getTerrainHeight(sx, sz) + 0.15, sz)
+      shoreStone.rotation.y = ang * 2.3
+      islandGroup.add(shoreStone)
+      if (s % 5 === 0) {
+        for (let rd = 0; rd < 3; rd++) {
+          const reed = new THREE.Mesh(new THREE.ConeGeometry(0.09, 1.1 + rd * 0.25, 5), bambooMat)
+          reed.position.set(sx + (rd - 1) * 0.2, getTerrainHeight(sx, sz) + 0.6 + rd * 0.1, sz + (rd % 2) * 0.18)
+          reed.rotation.z = (rd - 1) * 0.12
+          islandGroup.add(reed)
+        }
+      }
     }
-    const bridgeRailL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 13.0), timberMat)
-    bridgeRailL.position.set(-1.45, 1.2, 0)
-    bridgeRailL.castShadow = true
-    bridgeGroup.add(bridgeRailL)
-    const bridgeRailR = bridgeRailL.clone()
-    bridgeRailR.position.x = 1.45
-    bridgeGroup.add(bridgeRailR)
-    islandGroup.add(bridgeGroup)
 
-    // Kimbap Platter
-    const kimbapShoreY = getTerrainHeight(-25.5, -8.0)
+    // A little egret resting on a stone in the pond
+    const egretStone = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.2, 0.5, 8), rockMat)
+    egretStone.position.set(-32.5, pondY - 0.1, -7)
+    islandGroup.add(egretStone)
+    const egret = new THREE.Group()
+    egret.position.set(-32.5, pondY + 0.15, -7)
+    egret.rotation.y = 0.8
+    const eBody = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), whiteMat)
+    eBody.scale.set(0.9, 0.85, 1.25)
+    eBody.position.y = 0.72
+    egret.add(eBody)
+    const eNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.85, 6), whiteMat)
+    eNeck.position.set(0, 1.35, 0.3)
+    eNeck.rotation.x = 0.35
+    egret.add(eNeck)
+    const eHead = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), whiteMat)
+    eHead.position.set(0, 1.8, 0.48)
+    egret.add(eHead)
+    const eBeak = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.5, 6), new THREE.MeshLambertMaterial({ color: 0xf2a541 }))
+    eBeak.position.set(0, 1.78, 0.82)
+    eBeak.rotation.x = Math.PI / 2
+    egret.add(eBeak)
+    const eLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 5), new THREE.MeshLambertMaterial({ color: 0x3a3f4a }))
+    eLeg.position.set(0, 0.28, 0)
+    egret.add(eLeg)
+    const eTail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 6), whiteMat)
+    eTail.position.set(0, 0.85, -0.55)
+    eTail.rotation.x = -Math.PI / 2.4
+    egret.add(eTail)
+    islandGroup.add(egret)
+
+    // Koi fish circling lazily under the water surface
+    const koiFishes = []
+    const koiColors = [0xff8c42, 0xffffff, 0xff6b6b, 0xffd166]
+    for (let k = 0; k < 4; k++) {
+      const koi = new THREE.Group()
+      const kBody = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), new THREE.MeshLambertMaterial({ color: koiColors[k] }))
+      kBody.scale.set(0.6, 0.35, 1.4)
+      koi.add(kBody)
+      const kTail = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 6), new THREE.MeshLambertMaterial({ color: koiColors[k] }))
+      kTail.rotation.x = -Math.PI / 2
+      kTail.position.z = -0.55
+      koi.add(kTail)
+      scene.add(koi)
+      koiFishes.push({ mesh: koi, radius: 4.5 + k * 1.9, speed: 0.25 + (k % 2) * 0.12, phase: k * 1.7 })
+    }
+
+    // Grand vermilion taiko-bashi spanning the whole pond, aligned with the trail
+    buildArchedBridge({
+      x: -26,
+      z: -14,
+      rotY: 0.507,
+      length: 33,
+      width: 3.0,
+      arch: 1.7,
+      railMat: toriiMat,
+      lanterns: true,
+    })
+
+    // Kimbap Platter - picnic on the grass by the bridge head
+    const kimbapShoreY = getTerrainHeight(-17.5, -0.5)
     const kimbapGroup = new THREE.Group()
-    kimbapGroup.position.set(-25.5, kimbapShoreY + 0.15, -8.0)
+    kimbapGroup.position.set(-17.5, kimbapShoreY + 0.15, -0.5)
     const kimbapMatPlatter = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.08, 1.4), lightWoodMat)
     kimbapGroup.add(kimbapMatPlatter)
     for (let k = 0; k < 6; k++) {
@@ -785,6 +1117,22 @@ export default function SakuraIsland3D() {
     adanaBench1.position.set(-50.0, adanaY + 0.6, -45.0)
     adanaBench1.rotation.y = Math.PI * 0.15
     islandGroup.add(adanaBench1)
+
+    // Warm promenade lamps with pagoda caps
+    for (const lx of [-57, -47]) {
+      const ly = getTerrainHeight(lx, -43)
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.6, 6), timberMat)
+      pole.position.set(lx, ly + 1.5, -43)
+      pole.castShadow = true
+      islandGroup.add(pole)
+      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.4), lanternGlowMat)
+      lampHead.position.set(lx, ly + 2.9, -43)
+      islandGroup.add(lampHead)
+      const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.3, 4), pagodaRoofMat)
+      lampCap.position.set(lx, ly + 3.25, -43)
+      lampCap.rotation.y = Math.PI * 0.25
+      islandGroup.add(lampCap)
+    }
 
     // 6. STOP 4: 4. Ay (Ağustos 2026) · Büyük Sakura Dağı & Gökyüzü Fenerleri ([36, 28])
     const sakuraPeakY = getTerrainHeight(36, 28)
@@ -846,109 +1194,330 @@ export default function SakuraIsland3D() {
     houseGroup.position.set(48.0, houseY, -42.0)
     houseGroup.rotation.y = -Math.PI * 0.35
 
-    const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.5, 9.2), woodDeckMat)
-    deckMesh.position.y = 0.25
+    const stoneFoundMat = new THREE.MeshLambertMaterial({ color: 0x8d99a6, flatShading: true })
+    const foundation = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.9, 8.6), stoneFoundMat)
+    foundation.position.y = 0.45
+    foundation.receiveShadow = true
+    houseGroup.add(foundation)
+
+    const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.35, 10.0), woodDeckMat)
+    deckMesh.position.y = 1.05
     deckMesh.receiveShadow = true
     deckMesh.castShadow = true
     houseGroup.add(deckMesh)
 
-    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.8, 6.6), shojiWallMat)
-    wallMesh.position.y = 2.4
+    const step1 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 1.2), stoneFoundMat)
+    step1.position.set(0, 0.25, 5.5)
+    houseGroup.add(step1)
+    const step2 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 1.0), stoneFoundMat)
+    step2.position.set(0, 0.55, 5.1)
+    houseGroup.add(step2)
+
+    const columnSpots = [
+      [-4.0, -3.1],
+      [4.0, -3.1],
+      [-4.0, 3.1],
+      [4.0, 3.1],
+      [-4.0, 0],
+      [4.0, 0],
+    ]
+    columnSpots.forEach(([cx, cz]) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 2.9, 8), timberMat)
+      col.position.set(cx, 2.65, cz)
+      col.castShadow = true
+      houseGroup.add(col)
+    })
+
+    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(8.2, 2.9, 6.4), shojiWallMat)
+    wallMesh.position.y = 2.65
     wallMesh.castShadow = true
     wallMesh.receiveShadow = true
     houseGroup.add(wallMesh)
 
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.2, 0.22), lightWoodMat)
-    doorFrame.position.set(0, 2.1, 3.32)
-    doorFrame.castShadow = true
+    // Glowing shoji windows with wooden mullions
+    const shojiWindowMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3da,
+      emissive: 0xffca7a,
+      emissiveIntensity: 0.8,
+      roughness: 0.6,
+    })
+    const addWindow = (wx, wy, wz, rotY) => {
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), shojiWindowMat)
+      pane.position.set(wx, wy, wz)
+      pane.rotation.y = rotY
+      houseGroup.add(pane)
+      const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.15, 0.05), timberMat)
+      mullV.position.set(wx, wy, wz)
+      mullV.rotation.y = rotY
+      mullV.translateZ(0.03)
+      houseGroup.add(mullV)
+      const mullH = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.05), timberMat)
+      mullH.position.set(wx, wy, wz)
+      mullH.rotation.y = rotY
+      mullH.translateZ(0.03)
+      houseGroup.add(mullH)
+    }
+    addWindow(-2.6, 2.8, 3.22, 0)
+    addWindow(2.6, 2.8, 3.22, 0)
+    addWindow(-4.12, 2.8, -1.6, -Math.PI / 2)
+    addWindow(-4.12, 2.8, 1.6, -Math.PI / 2)
+    addWindow(4.12, 2.8, -1.6, Math.PI / 2)
+    addWindow(4.12, 2.8, 1.6, Math.PI / 2)
+
+    // Sliding double doors in a timber frame
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.5, 0.18), timberMat)
+    doorFrame.position.set(0, 2.4, 3.16)
     houseGroup.add(doorFrame)
+    const doorL = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.3, 0.12), lightWoodMat)
+    doorL.position.set(-0.62, 2.35, 3.28)
+    houseGroup.add(doorL)
+    const doorR = doorL.clone()
+    doorR.position.x = 0.62
+    doorR.position.z = 3.36
+    houseGroup.add(doorR)
 
-    const roof1Mesh = new THREE.Mesh(new THREE.ConeGeometry(8.2, 2.5, 4), pagodaRoofMat)
-    roof1Mesh.position.y = 5.4
-    roof1Mesh.rotation.y = Math.PI * 0.25
-    roof1Mesh.castShadow = true
-    roof1Mesh.receiveShadow = true
-    houseGroup.add(roof1Mesh)
-
-    const eaveTrim = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.3, 8.6), timberMat)
-    eaveTrim.position.y = 4.4
-    eaveTrim.castShadow = true
+    // Layered hip roof with upturned corner eaves
+    const roofTrimMat = new THREE.MeshLambertMaterial({ color: 0xb0483f, flatShading: true })
+    const eaveTrim = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.2, 9.2), roofTrimMat)
+    eaveTrim.position.y = 4.15
     houseGroup.add(eaveTrim)
+    const roof1 = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.35, 10.6), pagodaRoofMat)
+    roof1.position.y = 4.4
+    roof1.castShadow = true
+    houseGroup.add(roof1)
+    const roof2 = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.45, 8.4), pagodaRoofMat)
+    roof2.position.y = 4.85
+    roof2.castShadow = true
+    houseGroup.add(roof2)
+    const roof3 = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.5, 6.2), pagodaRoofMat)
+    roof3.position.y = 5.3
+    roof3.castShadow = true
+    houseGroup.add(roof3)
+    const roof4 = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.5, 4.0), pagodaRoofMat)
+    roof4.position.y = 5.72
+    roof4.castShadow = true
+    houseGroup.add(roof4)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const corner = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 0.9), pagodaRoofMat)
+        corner.position.set(sx * 5.9, 4.62, sz * 4.9)
+        corner.rotation.y = sx * sz * 0.3
+        corner.rotation.z = -sx * 0.28
+        corner.rotation.x = sz * 0.28
+        corner.castShadow = true
+        houseGroup.add(corner)
+      }
+    }
+    const ridge1 = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, 1.0), pagodaRoofMat)
+    ridge1.position.y = 6.05
+    houseGroup.add(ridge1)
+    for (const sx of [-1, 1]) {
+      const ridgeBall = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), pagodaGoldMat)
+      ridgeBall.position.set(sx * 2.6, 6.1, 0)
+      houseGroup.add(ridgeBall)
+    }
 
-    const cupolaWall = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.4, 3.0), shojiWallMat)
-    cupolaWall.position.y = 6.4
+    // Cupola second tier
+    const cupolaWall = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.5, 2.8), shojiWallMat)
+    cupolaWall.position.y = 6.7
     houseGroup.add(cupolaWall)
-
-    const roof2Mesh = new THREE.Mesh(new THREE.ConeGeometry(4.8, 1.8, 4), pagodaRoofMat)
-    roof2Mesh.position.y = 7.9
-    roof2Mesh.rotation.y = Math.PI * 0.25
-    roof2Mesh.castShadow = true
-    houseGroup.add(roof2Mesh)
-
-    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.25, 2.0, 8), pagodaGoldMat)
-    finial.position.y = 9.5
+    const cupolaEave = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.22, 4.0), pagodaRoofMat)
+    cupolaEave.position.y = 7.45
+    houseGroup.add(cupolaEave)
+    const cupolaRoof1 = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.4, 3.1), pagodaRoofMat)
+    cupolaRoof1.position.y = 7.8
+    houseGroup.add(cupolaRoof1)
+    const cupolaRoof2 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.4, 1.9), pagodaRoofMat)
+    cupolaRoof2.position.y = 8.15
+    houseGroup.add(cupolaRoof2)
+    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.25, 1.6, 8), pagodaGoldMat)
+    finial.position.y = 9.1
     finial.castShadow = true
     houseGroup.add(finial)
-
     const finialBall = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), pagodaGoldMat)
-    finialBall.position.y = 10.6
+    finialBall.position.y = 10.0
     houseGroup.add(finialBall)
 
+    // Engawa railing with an opening at the steps
+    const addRail = (x1, z1, x2, z2) => {
+      const len = Math.hypot(x2 - x1, z2 - z1)
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, len), lightWoodMat)
+      rail.position.set((x1 + x2) / 2, 1.95, (z1 + z2) / 2)
+      rail.rotation.y = Math.atan2(x2 - x1, z2 - z1)
+      houseGroup.add(rail)
+      const posts = 1 + Math.round(len / 1.6)
+      for (let i = 0; i <= posts; i++) {
+        const t = i / posts
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.75, 6), lightWoodMat)
+        post.position.set(x1 + (x2 - x1) * t, 1.6, z1 + (z2 - z1) * t)
+        houseGroup.add(post)
+      }
+    }
+    addRail(-5.7, 4.8, -1.7, 4.8)
+    addRail(1.7, 4.8, 5.7, 4.8)
+    addRail(-5.7, 4.8, -5.7, -4.8)
+    addRail(5.7, 4.8, 5.7, -4.8)
+    addRail(-5.7, -4.8, 5.7, -4.8)
+
     const houseLanternOffsets = [
-      [-4.4, 4.2, 3.8],
-      [4.4, 4.2, 3.8],
-      [-4.4, 4.2, -3.8],
-      [4.4, 4.2, -3.8],
+      [-4.6, 4.0, 4.0],
+      [4.6, 4.0, 4.0],
+      [-4.6, 4.0, -4.0],
+      [4.6, 4.0, -4.0],
     ]
     houseLanternOffsets.forEach(([lx, ly, lz]) => {
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5), timberMat)
       cord.position.set(lx, ly, lz)
       houseGroup.add(cord)
 
-      const lanternBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.55, 8), lanternGlowMat)
-      lanternBody.position.set(lx, ly - 0.4, lz)
+      const lanternBody = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.6, 8), lanternGlowMat)
+      lanternBody.position.set(lx, ly - 0.45, lz)
       houseGroup.add(lanternBody)
     })
 
+    // Kanji name plaque beside the door
+    const namePlaque = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9, 1.2, 0.1),
+      new THREE.MeshBasicMaterial({ map: makePlaqueTexture('永遠', 'BİZİM EV') })
+    )
+    namePlaque.position.set(2.0, 2.6, 3.3)
+    houseGroup.add(namePlaque)
+
+    // Stone water basin (tsukubai) by the steps
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.6, 8), stoneFoundMat)
+    basin.position.set(-2.6, 1.5, 4.3)
+    houseGroup.add(basin)
+    const basinWater = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 8), riverWaterMat)
+    basinWater.position.set(-2.6, 1.82, 4.3)
+    houseGroup.add(basinWater)
+
+    // Clothesline with pastel laundry - a lived-in home touch
+    const linePostGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.7, 6)
+    const lp1 = new THREE.Mesh(linePostGeo, timberMat)
+    lp1.position.set(4.6, 2.0, -4.2)
+    houseGroup.add(lp1)
+    const lp2 = new THREE.Mesh(linePostGeo, timberMat)
+    lp2.position.set(4.6, 2.0, -1.6)
+    houseGroup.add(lp2)
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.6, 4), whiteMat)
+    line.position.set(4.6, 2.8, -2.9)
+    line.rotation.x = Math.PI / 2
+    houseGroup.add(line)
+    const clothMats = [0xffb3c1, 0xbde0fe, 0xfff3b0].map(
+      (c) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide })
+    )
+    clothMats.forEach((m, i) => {
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), m)
+      cloth.position.set(4.6, 2.45, -3.6 + i * 0.7)
+      cloth.rotation.y = Math.PI / 2
+      cloth.rotation.x = 0.06
+      houseGroup.add(cloth)
+    })
+
     const houseLight = new THREE.PointLight(0xffbe6b, 1.8, 16)
-    houseLight.position.set(0, 3.4, 2.5)
+    houseLight.position.set(0, 3.4, 4.5)
     houseGroup.add(houseLight)
     islandGroup.add(houseGroup)
 
-    // Promised Vegetable & Tomato Garden Beds!
+    // Promised Vegetable & Tomato Garden - fenced, staked, watched by a scarecrow
     const gardenBedY = getTerrainHeight(40.0, -32.0)
     const gardenBedGroup = new THREE.Group()
     gardenBedGroup.position.set(40.0, gardenBedY, -32.0)
+    const soilMat = new THREE.MeshLambertMaterial({ color: 0x5d4037, flatShading: true })
     for (let row = 0; row < 3; row++) {
-      const soilBed = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.25, 1.2), timberMat)
-      soilBed.position.set(0, 0.1, row * 1.8)
+      const soilBed = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.3, 1.3), soilMat)
+      soilBed.position.set(0, 0.15, row * 1.9 - 1.9)
       gardenBedGroup.add(soilBed)
 
       for (let t = 0; t < 4; t++) {
-        const vine = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), bambooMat)
-        vine.position.set((t - 1.5) * 1.0, 0.4, row * 1.8)
+        const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 5), lightWoodMat)
+        stake.position.set((t - 1.5) * 1.0, 0.75, row * 1.9 - 1.9)
+        gardenBedGroup.add(stake)
+        const vine = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), bambooMat)
+        vine.position.set((t - 1.5) * 1.0, 0.62, row * 1.9 - 1.9)
         gardenBedGroup.add(vine)
 
-        const tomato = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), tomatoRedMat)
-        tomato.position.set((t - 1.5) * 1.0 + 0.1, 0.45, row * 1.8 + 0.15)
+        const tomato = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), tomatoRedMat)
+        tomato.position.set((t - 1.5) * 1.0 + 0.14, 0.55, row * 1.9 - 1.75)
         gardenBedGroup.add(tomato)
+        const tomato2 = tomato.clone()
+        tomato2.position.set((t - 1.5) * 1.0 - 0.12, 0.7, row * 1.9 - 2.05)
+        gardenBedGroup.add(tomato2)
       }
     }
+
+    const fenceRun = (x1, z1, x2, z2) => {
+      const len = Math.hypot(x2 - x1, z2 - z1)
+      const n = Math.max(2, Math.round(len / 1.2))
+      for (let i = 0; i <= n; i++) {
+        const t = i / n
+        const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.9, 5), bambooMat)
+        fp.position.set(x1 + (x2 - x1) * t, 0.45, z1 + (z2 - z1) * t)
+        gardenBedGroup.add(fp)
+      }
+      for (const ry of [0.55, 0.8]) {
+        const railF = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, len), lightWoodMat)
+        railF.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2)
+        railF.rotation.y = Math.atan2(x2 - x1, z2 - z1)
+        gardenBedGroup.add(railF)
+      }
+    }
+    fenceRun(-3.2, -3.2, -0.6, -3.2)
+    fenceRun(0.6, -3.2, 3.2, -3.2)
+    fenceRun(-3.2, -3.2, -3.2, 2.6)
+    fenceRun(3.2, -3.2, 3.2, 2.6)
+    fenceRun(-3.2, 2.6, 3.2, 2.6)
+
+    const scareGroup = new THREE.Group()
+    scareGroup.position.set(-2.2, 0, 0.6)
+    const scPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.9, 6), lightWoodMat)
+    scPole.position.y = 0.95
+    scareGroup.add(scPole)
+    const scArms = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 0.08), lightWoodMat)
+    scArms.position.y = 1.45
+    scareGroup.add(scArms)
+    const scShirt = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.75, 0.25), sakuraFoliageDeepMat)
+    scShirt.position.y = 1.3
+    scareGroup.add(scShirt)
+    const scHead = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), new THREE.MeshLambertMaterial({ color: 0xf3d9a4, flatShading: true }))
+    scHead.position.y = 1.85
+    scareGroup.add(scHead)
+    const scHat = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.35, 8), new THREE.MeshLambertMaterial({ color: 0xd9b45b, flatShading: true }))
+    scHat.position.y = 2.1
+    scareGroup.add(scHat)
+    gardenBedGroup.add(scareGroup)
     islandGroup.add(gardenBedGroup)
 
-    // Bamboo Grove near Future House
+    // Stepping-stone path from the house steps to the garden gate
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4
+      const sx = 46.2 - t * 5.6
+      const sz = -38 + t * 3.4
+      const pathStone = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.7, 0.8, 0.14, 7),
+        i % 2 === 0 ? stonePathMat : stonePathDarkMat
+      )
+      pathStone.position.set(sx, getTerrainHeight(sx, sz) + 0.07, sz)
+      pathStone.rotation.y = i * 0.7
+      islandGroup.add(pathStone)
+    }
+
+    // Bamboo Grove near Future House (instanced)
+    const bambooInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.16, 1, 6), bambooMat, 24)
     for (let b = 0; b < 24; b++) {
       const bx = 55.0 + (Math.random() - 0.5) * 8.0
       const bz = -38.0 + (Math.random() - 0.5) * 10.0
       const by = getTerrainHeight(bx, bz)
       const bHeight = 5.0 + Math.random() * 3.5
-      const bambooGeo = new THREE.CylinderGeometry(0.12, 0.16, bHeight, 6)
-      const bambooMesh = new THREE.Mesh(bambooGeo, bambooMat)
-      bambooMesh.position.set(bx, by + bHeight / 2, bz)
-      bambooMesh.rotation.z = (Math.random() - 0.5) * 0.1
-      bambooMesh.castShadow = true
-      islandGroup.add(bambooMesh)
+      dummy.position.set(bx, by + bHeight / 2, bz)
+      dummy.rotation.set(0, 0, (Math.random() - 0.5) * 0.1)
+      dummy.scale.set(1, bHeight, 1)
+      dummy.updateMatrix()
+      bambooInst.setMatrixAt(b, dummy.matrix)
     }
+    bambooInst.instanceMatrix.needsUpdate = true
+    bambooInst.castShadow = true
+    islandGroup.add(bambooInst)
 
     // -------------------------------------------------------------
     // 🌸 SAKURA & PINE TREES (Properly rooted on terrain)
@@ -1039,31 +1608,46 @@ export default function SakuraIsland3D() {
     // -------------------------------------------------------------
     // 🌺 600+ BLOOMING WILDFLOWERS & BUSHES (Planted flush on surface)
     // -------------------------------------------------------------
-    const FLOWER_COUNT = 620
+    const FLOWER_COUNT = 680
     const flowerMaterials = [flowerPinkMat, flowerWhiteMat, flowerYellowMat, flowerPurpleMat]
+    const flowerGeo = new THREE.DodecahedronGeometry(1, 0)
+    const flowerInsts = flowerMaterials.map((m) => new THREE.InstancedMesh(flowerGeo, m, Math.ceil(FLOWER_COUNT / 4) + 4))
+    const flowerCounts = [0, 0, 0, 0]
+    const bushInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 1), bushMat, Math.ceil(FLOWER_COUNT / 5) + 4)
+    let bushCount = 0
     for (let f = 0; f < FLOWER_COUNT; f++) {
       const angle = Math.random() * Math.PI * 2
       const rad = 6.0 + Math.random() * 66.0
       const fx = Math.cos(angle) * rad
       const fz = Math.sin(angle) * rad
 
-      // Don't place inside lake
-      if (Math.hypot(fx - (-26), fz - (-14)) < 15.0) continue
+      // Don't place inside lake or in the river channel
+      if (Math.hypot(fx + 26, fz + 14) < 16.0) continue
+      if (distToRiver(fx, fz) < 4.0) continue
 
       const fy = getTerrainHeight(fx, fz)
-      const fMat = flowerMaterials[f % flowerMaterials.length]
-      const flower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25 + Math.random() * 0.16, 0), fMat)
-      flower.position.set(fx, fy + 0.16, fz)
-      flower.rotation.y = Math.random() * Math.PI
-      islandGroup.add(flower)
+      const fi = f % 4
+      dummy.position.set(fx, fy + 0.16, fz)
+      dummy.rotation.set(0, Math.random() * Math.PI, 0)
+      dummy.scale.setScalar(0.25 + Math.random() * 0.16)
+      dummy.updateMatrix()
+      flowerInsts[fi].setMatrixAt(flowerCounts[fi]++, dummy.matrix)
 
-      // Green Shrub / Bushes occasionally
       if (f % 5 === 0) {
-        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65 + Math.random() * 0.45, 1), bushMat)
-        bush.position.set(fx + (Math.random() - 0.5) * 2.0, fy + 0.35, fz + (Math.random() - 0.5) * 2.0)
-        islandGroup.add(bush)
+        dummy.position.set(fx + (Math.random() - 0.5) * 2.0, fy + 0.35, fz + (Math.random() - 0.5) * 2.0)
+        dummy.scale.setScalar(0.65 + Math.random() * 0.45)
+        dummy.updateMatrix()
+        bushInst.setMatrixAt(bushCount++, dummy.matrix)
       }
     }
+    flowerInsts.forEach((inst, i) => {
+      inst.count = flowerCounts[i]
+      inst.instanceMatrix.needsUpdate = true
+      islandGroup.add(inst)
+    })
+    bushInst.count = bushCount
+    bushInst.instanceMatrix.needsUpdate = true
+    islandGroup.add(bushInst)
 
     // -------------------------------------------------------------
     // 🛤️ CONTINUOUS CUTE COBBLESTONE ROAD HIGHWAY
@@ -1075,9 +1659,8 @@ export default function SakuraIsland3D() {
       new THREE.Vector3(-28, 0, 36),
       new THREE.Vector3(-44, 0, 24), // Stop 1: Ankara
       new THREE.Vector3(-36, 0, 6),
-      new THREE.Vector3(-26, 0, -8),
-      new THREE.Vector3(-26, 0, -14), // Stop 2: Kimbap Bridge
-      new THREE.Vector3(-36, 0, -26),
+      new THREE.Vector3(-18, 0, 0),
+      new THREE.Vector3(-34, 0, -28), // Stop 2: across the taiko-bashi
       new THREE.Vector3(-52, 0, -46), // Stop 3: Adana
       new THREE.Vector3(-32, 0, -28),
       new THREE.Vector3(-10, 0, -12),
@@ -1092,54 +1675,61 @@ export default function SakuraIsland3D() {
     const roadSpline = new THREE.CatmullRomCurve3(roadWaypoints)
     const roadPoints = roadSpline.getPoints(120)
 
+    const roadStoneLight = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.08, 0.14, 8), stonePathMat, roadPoints.length)
+    const roadStoneDark = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.08, 0.14, 8), stonePathDarkMat, roadPoints.length)
+    let lightStoneCount = 0
+    let darkStoneCount = 0
     roadPoints.forEach((p, idx) => {
-      const stoneGeo = new THREE.CylinderGeometry(1.2 + (idx % 3) * 0.15, 1.3, 0.14, 8)
-      const stoneMat = idx % 2 === 0 ? stonePathMat : stonePathDarkMat
-      const stone = new THREE.Mesh(stoneGeo, stoneMat)
-
+      const scale = 1.05 + (idx % 3) * 0.12
       const offsetX = Math.sin(idx * 2) * 0.35
       const offsetZ = Math.cos(idx * 2) * 0.35
       const sx = p.x + offsetX
       const sz = p.z + offsetZ
       const sy = getTerrainHeight(sx, sz)
 
-      stone.position.set(sx, sy + 0.08, sz)
-      stone.rotation.y = idx * 0.45
-      stone.receiveShadow = true
-      islandGroup.add(stone)
+      dummy.position.set(sx, sy + 0.08, sz)
+      dummy.rotation.set(0, idx * 0.45, 0)
+      dummy.scale.set(scale, 1, scale)
+      dummy.updateMatrix()
+      if (idx % 2 === 0) roadStoneLight.setMatrixAt(lightStoneCount++, dummy.matrix)
+      else roadStoneDark.setMatrixAt(darkStoneCount++, dummy.matrix)
+    })
+    roadStoneLight.count = lightStoneCount
+    roadStoneDark.count = darkStoneCount
+    roadStoneLight.instanceMatrix.needsUpdate = true
+    roadStoneDark.instanceMatrix.needsUpdate = true
+    roadStoneLight.receiveShadow = true
+    roadStoneDark.receiveShadow = true
+    islandGroup.add(roadStoneLight, roadStoneDark)
 
-      // Stone Lanterns along the road
-      if (idx % 11 === 0 && idx > 0 && idx < 115) {
-        const lx = p.x + (idx % 2 === 0 ? 2.6 : -2.6)
-        const lz = p.z
-        const ly = getTerrainHeight(lx, lz)
+    // Stone Lanterns along the road (emissive glow keeps the light budget small)
+    roadPoints.forEach((p, idx) => {
+      if (!(idx % 11 === 0 && idx > 0 && idx < 115)) return
+      const lx = p.x + (idx % 2 === 0 ? 2.6 : -2.6)
+      const lz = p.z
+      const ly = getTerrainHeight(lx, lz)
 
-        const lanternGroup = new THREE.Group()
-        lanternGroup.position.set(lx, ly, lz)
+      const lanternGroup = new THREE.Group()
+      lanternGroup.position.set(lx, ly, lz)
 
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.48, 0.5, 6), lanternStoneMat)
-        base.position.y = 0.25
-        lanternGroup.add(base)
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.48, 0.5, 6), lanternStoneMat)
+      base.position.y = 0.25
+      lanternGroup.add(base)
 
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.1, 6), lanternStoneMat)
-        post.position.y = 1.0
-        lanternGroup.add(post)
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.1, 6), lanternStoneMat)
+      post.position.y = 1.0
+      lanternGroup.add(post)
 
-        const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), lanternGlowMat)
-        chamber.position.y = 1.7
-        lanternGroup.add(chamber)
+      const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), lanternGlowMat)
+      chamber.position.y = 1.7
+      lanternGroup.add(chamber)
 
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.42, 4), lanternStoneMat)
-        roof.position.y = 2.15
-        roof.rotation.y = Math.PI * 0.25
-        lanternGroup.add(roof)
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.42, 4), lanternStoneMat)
+      roof.position.y = 2.15
+      roof.rotation.y = Math.PI * 0.25
+      lanternGroup.add(roof)
 
-        const pLight = new THREE.PointLight(0xffdf80, 0.7, 9)
-        pLight.position.set(0, 1.7, 0)
-        lanternGroup.add(pLight)
-
-        islandGroup.add(lanternGroup)
-      }
+      islandGroup.add(lanternGroup)
     })
 
     // Wooden Trail Direction Signposts
@@ -1168,6 +1758,91 @@ export default function SakuraIsland3D() {
 
       islandGroup.add(sGroup)
     })
+
+    // -------------------------------------------------------------
+    // 📖 STORY LAYER: chapter gates straddling the trail + kanji plaques
+    // -------------------------------------------------------------
+    const nearestRoadIndex = (x, z) => {
+      let best = 0
+      let bestD = Infinity
+      roadPoints.forEach((p, i) => {
+        const d = (p.x - x) ** 2 + (p.z - z) ** 2
+        if (d < bestD) {
+          bestD = d
+          best = i
+        }
+      })
+      return best
+    }
+
+    JOURNEY_STOPS.forEach((stop) => {
+      const idx = Math.max(2, nearestRoadIndex(stop.pos[0], stop.pos[2]) - 4)
+      const p = roadPoints[idx]
+      const pn = roadPoints[Math.min(roadPoints.length - 1, idx + 1)]
+      const pp = roadPoints[Math.max(0, idx - 1)]
+      const tanA = Math.atan2(pn.x - pp.x, pn.z - pp.z)
+      const gy = getTerrainHeight(p.x, p.z)
+
+      const gate = new THREE.Group()
+      gate.position.set(p.x, gy, p.z)
+      gate.rotation.y = tanA
+      const gpGeo = new THREE.CylinderGeometry(0.22, 0.26, 4.2, 8)
+      const gL = new THREE.Mesh(gpGeo, toriiMat)
+      gL.position.set(-1.9, 2.1, 0)
+      gL.castShadow = true
+      gate.add(gL)
+      const gR = gL.clone()
+      gR.position.x = 1.9
+      gate.add(gR)
+      const gTop = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.4, 0.6), toriiMat)
+      gTop.position.y = 4.1
+      gTop.castShadow = true
+      gate.add(gTop)
+      const gCap = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.2, 0.7), blackCapMat)
+      gCap.position.y = 4.4
+      gate.add(gCap)
+      const gSub = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 0.3), toriiMat)
+      gSub.position.y = 3.3
+      gate.add(gSub)
+      islandGroup.add(gate)
+
+      const perpX = Math.cos(tanA)
+      const perpZ = -Math.sin(tanA)
+      const bx = p.x + perpX * 3.0
+      const bz = p.z + perpZ * 3.0
+      const by = getTerrainHeight(bx, bz)
+      const board = new THREE.Group()
+      board.position.set(bx, by, bz)
+      board.rotation.y = Math.atan2(-perpX, -perpZ)
+      const bPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.5, 6), timberMat)
+      bPost.position.y = 0.75
+      board.add(bPost)
+      const bPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 1.1, 0.09),
+        new THREE.MeshBasicMaterial({ map: makePlaqueTexture(stop.kanji, `${stop.id + 1}. DURAK`) })
+      )
+      bPanel.position.y = 1.75
+      board.add(bPanel)
+      islandGroup.add(board)
+    })
+
+    // Flowing petal-light motes streaming along the story trail
+    const MOTE_COUNT = 90
+    const moteGeo = new THREE.BufferGeometry()
+    const motePos = new Float32Array(MOTE_COUNT * 3)
+    const moteT = new Float32Array(MOTE_COUNT)
+    for (let m = 0; m < MOTE_COUNT; m++) moteT[m] = Math.random()
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3))
+    const moteMat = new THREE.PointsMaterial({
+      size: 0.55,
+      color: 0xffd9a0,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+    const motePoints = new THREE.Points(moteGeo, moteMat)
+    scene.add(motePoints)
 
     // Floating Stardust Fireflies
     const fireflyCount = 60
@@ -1208,6 +1883,37 @@ export default function SakuraIsland3D() {
       scene.add(miniMesh)
       satelliteMeshes.push({ mesh: miniMesh, basePos: [...pos], speed: 0.5 + Math.random() * 0.3 })
     })
+
+    // Vast sea disc under the floating island
+    const seaMat = new THREE.MeshStandardMaterial({
+      color: 0x3aa7c9,
+      transparent: true,
+      opacity: 0.9,
+      roughness: 0.15,
+      metalness: 0.1,
+      side: THREE.DoubleSide,
+    })
+    const sea = new THREE.Mesh(new THREE.CircleGeometry(380, 48), seaMat)
+    sea.rotation.x = -Math.PI / 2
+    sea.position.y = -7.5
+    scene.add(sea)
+
+    // Tiny lighthouse on the nearest satellite islet
+    const lh = new THREE.Group()
+    lh.position.set(-85, 0.2, -40)
+    const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.2, 4.5, 8), whiteMat)
+    lhBase.position.y = 2.2
+    lh.add(lhBase)
+    const lhStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 1.2, 8), toriiMat)
+    lhStripe.position.y = 3.2
+    lh.add(lhStripe)
+    const lhLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.7, 8), lanternGlowMat)
+    lhLamp.position.y = 4.8
+    lh.add(lhLamp)
+    const lhRoof = new THREE.Mesh(new THREE.ConeGeometry(0.8, 0.8, 8), pagodaRoofMat)
+    lhRoof.position.y = 5.5
+    lh.add(lhRoof)
+    scene.add(lh)
 
     // Clouds
     const cloudsGroup = new THREE.Group()
@@ -1278,7 +1984,7 @@ export default function SakuraIsland3D() {
     // 6 Milestone Memory Crystals
     const crystalMeshes = []
     JOURNEY_STOPS.forEach((mc) => {
-      const cy = getTerrainHeight(mc.pos[0], mc.pos[2]) + 1.4
+      const cy = getGroundHeight(mc.pos[0], mc.pos[2]) + 1.4
       const cGroup = new THREE.Group()
       cGroup.position.set(mc.pos[0], cy, mc.pos[2])
 
@@ -1322,6 +2028,52 @@ export default function SakuraIsland3D() {
         collected: false,
       })
     })
+
+    // Guiding light beacon rising above the next uncollected memory
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: JOURNEY_STOPS[0].color,
+      transparent: true,
+      opacity: 0.3,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const beaconGroup = new THREE.Group()
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.5, 26, 12, 1, true), beamMat)
+    beam.position.y = 13
+    beaconGroup.add(beam)
+    const beaconRingMat = new THREE.MeshBasicMaterial({
+      color: JOURNEY_STOPS[0].color,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const beaconRing = new THREE.Mesh(new THREE.RingGeometry(1.2, 2.0, 24), beaconRingMat)
+    beaconRing.rotation.x = -Math.PI / 2
+    beaconRing.position.y = 0.2
+    beaconGroup.add(beaconRing)
+    beaconGroup.position.set(
+      JOURNEY_STOPS[0].pos[0],
+      getGroundHeight(JOURNEY_STOPS[0].pos[0], JOURNEY_STOPS[0].pos[2]),
+      JOURNEY_STOPS[0].pos[2]
+    )
+    scene.add(beaconGroup)
+
+    const moveBeaconToNext = () => {
+      const next = JOURNEY_STOPS.find((s) => {
+        const cm = crystalMeshes.find((c) => c.id === s.id)
+        return cm && !cm.collected
+      })
+      if (!next) {
+        beaconGroup.visible = false
+        return
+      }
+      beamMat.color.set(next.color)
+      beaconRingMat.color.set(next.color)
+      beaconGroup.position.set(next.pos[0], getGroundHeight(next.pos[0], next.pos[2]), next.pos[2])
+    }
 
     // Player Character: Starts directly at the Grand Entrance Gate!
     const startY = getTerrainHeight(0.0, 60.0)
@@ -1555,6 +2307,33 @@ export default function SakuraIsland3D() {
         mesh.rotation.y += 0.008
       })
 
+      // Koi fish circle under the pond surface
+      koiFishes.forEach(({ mesh, radius, speed, phase }) => {
+        const a = phase + elapsedTime * speed
+        mesh.position.set(-26 + Math.cos(a) * radius, pondY + 0.05, -14 + Math.sin(a) * radius)
+        mesh.rotation.y = -a
+      })
+
+      // Trail motes drift along the story road
+      const mArr = moteGeo.attributes.position.array
+      for (let m = 0; m < MOTE_COUNT; m++) {
+        moteT[m] = (moteT[m] + delta * 0.012) % 1
+        const si = Math.floor(moteT[m] * (roadPoints.length - 1))
+        const sp = roadPoints[si]
+        mArr[m * 3] = sp.x + Math.sin(elapsedTime * 2 + m) * 0.4
+        mArr[m * 3 + 1] = getTerrainHeight(sp.x, sp.z) + 0.7 + Math.sin(elapsedTime * 3 + m * 1.7) * 0.25
+        mArr[m * 3 + 2] = sp.z + Math.cos(elapsedTime * 2 + m) * 0.4
+      }
+      moteGeo.attributes.position.needsUpdate = true
+
+      // Beacon pulse
+      if (beaconGroup.visible) {
+        beamMat.opacity = 0.24 + Math.sin(elapsedTime * 2.4) * 0.08
+        const rp = (elapsedTime * 0.7) % 1
+        beaconRing.scale.setScalar(1 + rp * 1.1)
+        beaconRingMat.opacity = 0.55 * (1 - rp)
+      }
+
       // Pond Water Shimmer
       if (pondMesh) {
         pondMesh.rotation.y = Math.sin(elapsedTime * 0.5) * 0.02
@@ -1607,6 +2386,7 @@ export default function SakuraIsland3D() {
           if (distToPlayer < 2.8) {
             cm.collected = true
             cm.group.visible = false
+            moveBeaconToNext()
             createBurst(cm.group.position, JOURNEY_STOPS.find((s) => s.id === cm.id)?.color)
             sound.playCrystalShimmer(cm.id)
 
@@ -1703,12 +2483,19 @@ export default function SakuraIsland3D() {
       const distFromCenter = Math.hypot(nextX, nextZ)
 
       if (distFromCenter < 72.0) {
-        playerState.pos.x = nextX
-        playerState.pos.z = nextZ
+        const inWaterNow = isInWater(playerState.pos.x, playerState.pos.z)
+        if (inWaterNow || !isInWater(nextX, nextZ)) {
+          playerState.pos.x = nextX
+          playerState.pos.z = nextZ
+        } else {
+          // Slide along the bank instead of stepping into water
+          if (!isInWater(nextX, playerState.pos.z)) playerState.pos.x = nextX
+          else if (!isInWater(playerState.pos.x, nextZ)) playerState.pos.z = nextZ
+        }
       }
 
-      // Exact Terrain Surface Elevation
-      const groundY = getTerrainHeight(playerState.pos.x, playerState.pos.z)
+      // Exact Surface Elevation (terrain or bridge deck)
+      const groundY = getGroundHeight(playerState.pos.x, playerState.pos.z)
       playerState.pos.y += (groundY - playerState.pos.y) * 0.25
 
       // Smooth Character Rotation
@@ -1883,7 +2670,14 @@ export default function SakuraIsland3D() {
             </div>
           </div>
 
-          <div className="next-dest-pill">
+          <div
+            className="next-dest-pill"
+            style={
+              nextStop
+                ? { borderColor: nextStop.lightColor, boxShadow: `0 0 14px ${nextStop.lightColor}55` }
+                : undefined
+            }
+          >
             <span className="dest-icon">📍</span>
             <span className="dest-text">{currentDestination}</span>
           </div>
@@ -1928,8 +2722,8 @@ export default function SakuraIsland3D() {
                 <strong>Büyük Hatıralar Yolculuğu:</strong>
                 <p>
                   {isMobile
-                    ? 'Giriş kapısından başla! Sol alttaki joystick ile taş yolları ve köprüleri takip ederek ilerle.'
-                    : 'Giriş kapısından başla! WASD / Yön tuşları veya tıklayarak taş yollardan sırayla ilerle.'}
+                    ? 'Giriş kapısından başla! Joystick ile taş yolları ve köprüleri takip et; gökyüzüne yükselen ışık sütunu seni sıradaki hatıraya götürür.'
+                    : 'Giriş kapısından başla! WASD / Yön tuşları veya tıklayarak taş yollardan ilerle; ışık sütunu sıradaki hatırayı gösterir.'}
                 </p>
               </div>
             </div>

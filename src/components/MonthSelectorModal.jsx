@@ -30,16 +30,6 @@ export default function MonthSelectorModal({ isOpen, onClose, currentMonth, onSe
       activeColor: '#ff7fa8',
       available: true,
     },
-    {
-      id: 'month6',
-      number: '6. Ay',
-      title: 'Gelecek Sürpriz...',
-      description: 'Zamanı geldiğinde açılacak yeni bir masal.',
-      badge: 'Yakında',
-      icon: '🔒',
-      activeColor: '#a8bfa2',
-      available: false,
-    },
   ]
 
   const handleSelect = (m) => {
