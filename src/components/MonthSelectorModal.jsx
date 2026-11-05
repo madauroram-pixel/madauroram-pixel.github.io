@@ -30,6 +30,17 @@ export default function MonthSelectorModal({ isOpen, onClose, currentMonth, onSe
       activeColor: '#ff7fa8',
       available: true,
     },
+    {
+      id: 'room',
+      number: 'Odamız',
+      title: '3B Odamız & Koridor',
+      description:
+        'Gerçek odamızın 3 boyutlu maketi. İçinde gezebilir, eşyaları taşıyabilir, gündüz–gece ışığını ve lambaları değiştirebilirsin.',
+      badge: 'Yeni! 🏠',
+      icon: '🏠',
+      activeColor: '#e8b86d',
+      available: true,
+    },
   ]
 
   const handleSelect = (m) => {

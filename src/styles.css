@@ -3486,3 +3486,16 @@ img {
   font-size: 0.85rem !important;
 }
 
+
+/* --------------------------------------------------- lazy bolum yer tutucu */
+.lazy-splash {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0d1118;
+  color: rgba(255, 246, 240, 0.65);
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  z-index: 50;
+}
