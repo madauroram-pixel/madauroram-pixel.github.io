@@ -1,0 +1,1034 @@
+{
+  "format": "odamiz-config",
+  "version": 1,
+  "name": "Yaşam Odamız (her şey içinde)",
+  "savedAt": null,
+  "plan": {
+    "wallT": 0.12,
+    "ceilH": 2.75,
+    "corridor": {
+      "w": 1.2,
+      "l": 4
+    },
+    "room": {
+      "w": 5,
+      "d": 3.4,
+      "z0": 2.6,
+      "pilaster": {
+        "x": 2.45,
+        "w": 0.3,
+        "d": 0.1
+      }
+    },
+    "bath": {
+      "w": 2.7,
+      "d": 1.9,
+      "notch": 0.62,
+      "ceil": 2.35
+    },
+    "entryDoor": {
+      "w": 0.92,
+      "h": 2.12
+    },
+    "roomDoor": {
+      "w": 0.86,
+      "h": 2.08,
+      "z": 3.4
+    },
+    "bathDoor": {
+      "w": 0.82,
+      "h": 2.04,
+      "x": -0.1
+    },
+    "window": {
+      "w": 1.3,
+      "h": 1.45,
+      "sill": 0.92,
+      "z": 4.64
+    },
+    "wardrobe": {
+      "z0": 0.35,
+      "len": 2.95,
+      "depth": 0.58,
+      "h": 2.42,
+      "open": false
+    },
+    "trim": {
+      "base": 0.09,
+      "crown": 0.11
+    },
+    "finish": {
+      "roomWall": "#efe6da",
+      "accentWall": "#7f8f7c",
+      "accentSide": "z1",
+      "roomDoor": "#f1ece3"
+    }
+  },
+  "items": [
+    {
+      "id": "corridor-lamp",
+      "type": "pendantLamp",
+      "name": "Koridor avizesi",
+      "zone": "corridor",
+      "pos": [
+        0,
+        2.75,
+        2.48
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#ffd9a0",
+        "intensity": 6.5,
+        "distance": 7,
+        "on": true,
+        "shadow": true
+      }
+    },
+    {
+      "id": "corridor-art",
+      "type": "framedArt",
+      "name": "Koridor tablosu",
+      "zone": "corridor",
+      "pos": [
+        -0.575,
+        1.62,
+        1.62
+      ],
+      "rot": 90,
+      "scale": 1,
+      "params": {
+        "art": "sepia",
+        "w": 0.44,
+        "h": 0.62,
+        "frame": "#17171a",
+        "mount": 0.06
+      }
+    },
+    {
+      "id": "door-cabinet",
+      "type": "upperCabinet",
+      "name": "Kapı üstü dolabı",
+      "zone": "corridor",
+      "pos": [
+        -0.05,
+        2.1,
+        3.83
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 1.1,
+        "h": 0.56,
+        "d": 0.34
+      }
+    },
+    {
+      "id": "tub",
+      "type": "bathtub",
+      "name": "Küvet",
+      "zone": "bath",
+      "pos": [
+        1.725,
+        0,
+        5.209999999999999
+      ],
+      "rot": -90,
+      "scale": 1,
+      "params": {
+        "l": 1.6,
+        "d": 0.75
+      }
+    },
+    {
+      "id": "toilet",
+      "type": "toilet",
+      "name": "Klozet",
+      "zone": "bath",
+      "pos": [
+        1.42,
+        0,
+        3.86
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "vanity",
+      "type": "vanitySink",
+      "name": "Lavabo",
+      "zone": "bath",
+      "pos": [
+        0.57,
+        0,
+        5.76
+      ],
+      "rot": 180,
+      "scale": 1
+    },
+    {
+      "id": "mirror",
+      "type": "mirrorCabinet",
+      "name": "Ayna dolabı",
+      "zone": "bath",
+      "pos": [
+        0.57,
+        1.52,
+        5.93
+      ],
+      "rot": 180,
+      "scale": 1,
+      "light": {
+        "color": "#eaf2ff",
+        "intensity": 2,
+        "distance": 2.6,
+        "on": true
+      }
+    },
+    {
+      "id": "radiator",
+      "type": "towelRadiator",
+      "name": "Radyatör",
+      "zone": "bath",
+      "pos": [
+        1.19,
+        0.62,
+        5.97
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 0.3,
+        "h": 0.56,
+        "towel": false
+      }
+    },
+    {
+      "id": "towel",
+      "type": "wallTowel",
+      "name": "Havlu",
+      "zone": "bath",
+      "pos": [
+        0,
+        1.32,
+        5.989999999999999
+      ],
+      "rot": 180,
+      "scale": 1
+    },
+    {
+      "id": "bath-cabinet",
+      "type": "smallCabinet",
+      "name": "Banyo dolabı",
+      "zone": "bath",
+      "pos": [
+        -0.17,
+        0,
+        5.819999999999999
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 0.55,
+        "h": 0.62,
+        "d": 0.38
+      }
+    },
+    {
+      "id": "flowers",
+      "type": "plant",
+      "name": "Çiçek",
+      "zone": "bath",
+      "pos": [
+        -0.17,
+        0.62,
+        5.819999999999999
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "bath-art",
+      "type": "framedArt",
+      "name": "Banyo tablosu",
+      "zone": "bath",
+      "pos": [
+        -0.12,
+        1.76,
+        5.989999999999999
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "art": "sea",
+        "w": 0.46,
+        "h": 0.3,
+        "frame": "#3b2616",
+        "mount": 0.01
+      }
+    },
+    {
+      "id": "bath-lamp",
+      "type": "domeLight",
+      "name": "Banyo lambası",
+      "zone": "bath",
+      "pos": [
+        0.7,
+        2.35,
+        5
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#eef3ff",
+        "intensity": 6,
+        "distance": 5,
+        "on": true,
+        "shadow": true
+      },
+      "params": {
+        "r": 0.15
+      }
+    },
+    {
+      "id": "headboard",
+      "type": "headboardPanel",
+      "name": "Başlık paneli",
+      "zone": "room",
+      "pos": [
+        -4.385,
+        0,
+        5.92
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 2.67,
+        "h": 1.1,
+        "d": 0.16
+      }
+    },
+    {
+      "id": "bed",
+      "type": "bedQueen",
+      "name": "Çekmeceli yatak (Queen)",
+      "zone": "room",
+      "pos": [
+        -4.3,
+        0,
+        4.83
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "headboard": false,
+        "drawers": true
+      }
+    },
+    {
+      "id": "nightstand-l",
+      "type": "floatingNightstand",
+      "name": "Asılı komodin",
+      "zone": "room",
+      "pos": [
+        -5.395,
+        0.44,
+        5.67
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 0.34
+      }
+    },
+    {
+      "id": "pendant-l",
+      "type": "pendantGlobe",
+      "name": "Başucu lambası (sol)",
+      "zone": "room",
+      "pos": [
+        -5.365,
+        2.75,
+        5.63
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#ffdcb8",
+        "intensity": 1.5,
+        "distance": 3.2,
+        "on": true,
+        "glowSize": 0.34
+      },
+      "params": {
+        "drop": 1.2
+      }
+    },
+    {
+      "id": "pendant-r",
+      "type": "pendantGlobe",
+      "name": "Başucu lambası (sağ)",
+      "zone": "room",
+      "pos": [
+        -3.235,
+        2.75,
+        5.63
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#ffdcb8",
+        "intensity": 1.5,
+        "distance": 3.2,
+        "on": true,
+        "glowSize": 0.34
+      },
+      "params": {
+        "drop": 1.2
+      }
+    },
+    {
+      "id": "ledge",
+      "type": "wallShelfRun",
+      "name": "Yatak başı rafı",
+      "zone": "room",
+      "pos": [
+        -4.385,
+        1.34,
+        5.93
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 2.3,
+        "d": 0.13,
+        "fill": "frame,books,frame,stack,frame,books",
+        "seed": 5
+      }
+    },
+    {
+      "id": "high-bed",
+      "type": "wallShelfRun",
+      "name": "Yatak üstü yüksek raf",
+      "zone": "room",
+      "pos": [
+        -4.385,
+        2.2,
+        5.87
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 2.3,
+        "d": 0.26,
+        "fill": "box,linenBox,box,linenBox,box",
+        "seed": 9
+      }
+    },
+    {
+      "id": "rug",
+      "type": "rugBerber",
+      "name": "Berber halı",
+      "zone": "room",
+      "pos": [
+        -4.3,
+        0,
+        4.42
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 2.45,
+        "d": 1.7
+      }
+    },
+    {
+      "id": "divider",
+      "type": "cubeShelf",
+      "name": "Küp raf (oda bölücü)",
+      "zone": "room",
+      "pos": [
+        -2.9,
+        0,
+        5.14
+      ],
+      "rot": 90,
+      "scale": 1,
+      "params": {
+        "cols": 4,
+        "rows": 4,
+        "cell": 0.37,
+        "d": 0.3
+      }
+    },
+    {
+      "id": "divider-plant",
+      "type": "shelfPlant",
+      "name": "Küçük bitki",
+      "zone": "room",
+      "pos": [
+        -2.9,
+        1.545,
+        4.66
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "divider-tray",
+      "type": "decorTray",
+      "name": "Dekor tepsisi",
+      "zone": "room",
+      "pos": [
+        -2.9,
+        1.545,
+        5.5
+      ],
+      "rot": 90,
+      "scale": 1
+    },
+    {
+      "id": "chair",
+      "type": "loungeChair",
+      "name": "Rahat koltuk",
+      "zone": "room",
+      "pos": [
+        -2.27,
+        0,
+        5.18
+      ],
+      "rot": 200,
+      "scale": 1
+    },
+    {
+      "id": "reading-lamp",
+      "type": "readingLamp",
+      "name": "Okuma lambası",
+      "zone": "room",
+      "pos": [
+        -2.54,
+        0,
+        5.68
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#ffdcb8",
+        "intensity": 3.2,
+        "distance": 3.4,
+        "on": true,
+        "glowSize": 0.4
+      }
+    },
+    {
+      "id": "pouf",
+      "type": "pouf",
+      "name": "Örgü puf",
+      "zone": "room",
+      "pos": [
+        -2.35,
+        0,
+        4.42
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "rug-nook",
+      "type": "rugBerber",
+      "name": "Küçük halı",
+      "zone": "room",
+      "pos": [
+        -2.1,
+        0,
+        5.08
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 1.25,
+        "d": 1.18
+      }
+    },
+    {
+      "id": "rail",
+      "type": "clothesRail",
+      "name": "Açık kıyafet askısı",
+      "zone": "room",
+      "pos": [
+        -1.7,
+        0,
+        5.76
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 0.74,
+        "d": 0.42
+      }
+    },
+    {
+      "id": "peg",
+      "type": "pegRail",
+      "name": "Mandallı askı",
+      "zone": "room",
+      "pos": [
+        -2.42,
+        1.7,
+        5.999
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 0.64
+      }
+    },
+    {
+      "id": "shelf-nook-a",
+      "type": "wallShelfRun",
+      "name": "Köşe rafı",
+      "zone": "room",
+      "pos": [
+        -2.1,
+        1.98,
+        5.87
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 1.48,
+        "d": 0.24,
+        "fill": "books,plant,binders,vase,books",
+        "seed": 13
+      }
+    },
+    {
+      "id": "high-nook",
+      "type": "wallShelfRun",
+      "name": "Köşe yüksek rafı",
+      "zone": "room",
+      "pos": [
+        -2.1,
+        2.4,
+        5.87
+      ],
+      "rot": 180,
+      "scale": 1,
+      "params": {
+        "w": 1.48,
+        "d": 0.26,
+        "fill": "linenBox,box,linenBox",
+        "seed": 17
+      }
+    },
+    {
+      "id": "tv",
+      "type": "tvWall",
+      "name": "Televizyon (50\")",
+      "zone": "room",
+      "pos": [
+        -4.3,
+        1.2,
+        2.612
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "inches": 50
+      }
+    },
+    {
+      "id": "console",
+      "type": "mediaConsole",
+      "name": "TV ünitesi",
+      "zone": "room",
+      "pos": [
+        -4.3,
+        0.24,
+        2.775
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 1.3,
+        "d": 0.34,
+        "h": 0.3
+      }
+    },
+    {
+      "id": "tray",
+      "type": "decorTray",
+      "name": "Dekor tepsisi",
+      "zone": "room",
+      "pos": [
+        -4.78,
+        0.54,
+        2.78
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "desk",
+      "type": "workDesk",
+      "name": "İki kişilik masa",
+      "zone": "room",
+      "pos": [
+        -2.57,
+        0,
+        2.91
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 1.86,
+        "d": 0.62,
+        "h": 0.74,
+        "setup": "duo",
+        "lx": -0.27,
+        "rx": 0.59
+      }
+    },
+    {
+      "id": "chair-a",
+      "type": "deskChair",
+      "name": "Sandalye (sol)",
+      "zone": "room",
+      "pos": [
+        -2.835,
+        0,
+        3.14
+      ],
+      "rot": 176,
+      "scale": 1
+    },
+    {
+      "id": "chair-b",
+      "type": "deskChair",
+      "name": "Sandalye (sağ)",
+      "zone": "room",
+      "pos": [
+        -1.98,
+        0,
+        3.14
+      ],
+      "rot": 184,
+      "scale": 1
+    },
+    {
+      "id": "drawers-a",
+      "type": "rollingDrawers",
+      "name": "Çekmece (sol)",
+      "zone": "room",
+      "pos": [
+        -3.3,
+        0,
+        2.9
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "drawers-b",
+      "type": "rollingDrawers",
+      "name": "Çekmece (orta)",
+      "zone": "room",
+      "pos": [
+        -2.41,
+        0,
+        2.9
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 0.25
+      }
+    },
+    {
+      "id": "desk-lamp",
+      "type": "deskLamp",
+      "name": "Masa lambası",
+      "zone": "room",
+      "pos": [
+        -3.36,
+        0.752,
+        2.8
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#ffdcb8",
+        "intensity": 3,
+        "distance": 2,
+        "on": true,
+        "glowOnly": true,
+        "glowSize": 0.42
+      }
+    },
+    {
+      "id": "pegboard",
+      "type": "pegboard",
+      "name": "Delikli pano",
+      "zone": "room",
+      "pos": [
+        -3,
+        1.44,
+        2.602
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 0.98,
+        "h": 0.6
+      }
+    },
+    {
+      "id": "planboard",
+      "type": "planBoard",
+      "name": "Plan panosu",
+      "zone": "room",
+      "pos": [
+        -2.1,
+        1.44,
+        2.612
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 0.78,
+        "h": 0.58
+      }
+    },
+    {
+      "id": "shelf-desk",
+      "type": "wallShelfRun",
+      "name": "Masa üstü raf",
+      "zone": "room",
+      "pos": [
+        -2.57,
+        1.84,
+        2.71
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 1.84,
+        "d": 0.2,
+        "fill": "binders,books,jars,books,plant,binders",
+        "seed": 21
+      }
+    },
+    {
+      "id": "high-wall",
+      "type": "wallShelfRun",
+      "name": "Yüksek raf hattı",
+      "zone": "room",
+      "pos": [
+        -3.46,
+        2.26,
+        2.73
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "w": 3.4,
+        "d": 0.26,
+        "fill": "box,linenBox,box,books,linenBox,box,linenBox,box",
+        "seed": 25
+      }
+    },
+    {
+      "id": "makeup",
+      "type": "makeupVanity",
+      "name": "Makyaj ve takı masası",
+      "zone": "room",
+      "pos": [
+        -5.49,
+        0,
+        3.02
+      ],
+      "rot": 90,
+      "scale": 1,
+      "params": {
+        "w": 0.8,
+        "d": 0.44,
+        "h": 0.75
+      },
+      "light": {
+        "color": "#ffe6c7",
+        "intensity": 2.2,
+        "distance": 2.6,
+        "on": true
+      }
+    },
+    {
+      "id": "stool",
+      "type": "vanityStool",
+      "name": "Tabure",
+      "zone": "room",
+      "pos": [
+        -5.16,
+        0,
+        3.1
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "jewelry",
+      "type": "jewelryBoard",
+      "name": "Takı panosu",
+      "zone": "room",
+      "pos": [
+        -5.46,
+        1.42,
+        2.612
+      ],
+      "rot": 0,
+      "scale": 1
+    },
+    {
+      "id": "ac",
+      "type": "acUnit",
+      "name": "Klima",
+      "zone": "room",
+      "pos": [
+        -5.718,
+        2.42,
+        3.1
+      ],
+      "rot": 90,
+      "scale": 1
+    },
+    {
+      "id": "curtains",
+      "type": "linenCurtains",
+      "name": "Keten fon perde",
+      "zone": "room",
+      "pos": [
+        -5.645,
+        0,
+        4.64
+      ],
+      "rot": 90,
+      "scale": 1,
+      "params": {
+        "w": 2,
+        "h": 2.68
+      }
+    },
+    {
+      "id": "hanging-plant",
+      "type": "hangingPlant",
+      "name": "Asılı bitki",
+      "zone": "room",
+      "pos": [
+        -5.4,
+        2.75,
+        3.72
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "drop": 0.55
+      }
+    },
+    {
+      "id": "wardrobe",
+      "type": "customWardrobe",
+      "name": "Ölçüye dolap",
+      "zone": "room",
+      "pos": [
+        -1.02,
+        0,
+        5.04
+      ],
+      "rot": -90,
+      "scale": 1,
+      "params": {
+        "w": 1.92,
+        "h": 2.72,
+        "d": 0.6,
+        "doors": 3,
+        "mirrorDoor": 1
+      }
+    },
+    {
+      "id": "switch",
+      "type": "lightSwitch",
+      "name": "Işık anahtarı",
+      "zone": "room",
+      "pos": [
+        -0.732,
+        1.18,
+        3.98
+      ],
+      "rot": -90,
+      "scale": 1
+    },
+    {
+      "id": "hamper",
+      "type": "hamper",
+      "name": "Çamaşır sepeti",
+      "zone": "room",
+      "pos": [
+        -0.99,
+        0,
+        2.78
+      ],
+      "rot": 0,
+      "scale": 1,
+      "params": {
+        "r": 0.17
+      }
+    },
+    {
+      "id": "room-lamp",
+      "type": "rattanPendant",
+      "name": "Hasır avize",
+      "zone": "room",
+      "pos": [
+        -3.22,
+        2.75,
+        4.3
+      ],
+      "rot": 0,
+      "scale": 1,
+      "light": {
+        "color": "#ffe3c4",
+        "intensity": 6.5,
+        "distance": 9,
+        "on": true,
+        "shadow": true,
+        "glowSize": 0.5
+      }
+    }
+  ],
+  "settings": {
+    "timeOfDay": 20.2,
+    "autoLights": true,
+    "sunHour": 15,
+    "exposure": 1,
+    "bloom": true,
+    "adaptive": true,
+    "shadows": "high",
+    "showCeiling": false,
+    "cutaway": true,
+    "view": "orbit",
+    "dust": true,
+    "grid": false
+  },
+  "custom": [],
+  "camera": {
+    "pos": [
+      -1.05,
+      1.72,
+      3.55
+    ],
+    "target": [
+      -4.1,
+      0.85,
+      4.9
+    ]
+  }
+}

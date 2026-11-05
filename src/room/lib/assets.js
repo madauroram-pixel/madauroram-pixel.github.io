@@ -13,6 +13,7 @@ import { mergeGroup, scaleUV } from './merge'
 import { modelInstance } from './modelLoader'
 import { B, CYL, RB, at, fabricPanel, frameBars, mesh, roundedBoxGeo, std } from './assetKit'
 import { DESIGN_ASSETS } from './assetsDesign'
+import { STORAGE_ASSETS } from './assetsStorage'
 
 const COLORS = ['#3a3a40', '#6b4a35', '#d8d4cc', '#8a2f3f', '#4a5d7e', '#b9a08c']
 
@@ -1130,7 +1131,7 @@ export const ASSETS = {
   },
 }
 
-Object.assign(ASSETS, DESIGN_ASSETS)
+Object.assign(ASSETS, DESIGN_ASSETS, STORAGE_ASSETS)
 
 export const ASSET_LIST = Object.entries(ASSETS)
   .filter(([, a]) => !a.hidden)

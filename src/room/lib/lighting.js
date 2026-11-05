@@ -199,7 +199,6 @@ export function createLighting(scene, shell, plan) {
       const shadow = l.shadow
       shadow.autoUpdate = false
       shadow.needsUpdate = true
-      shadow.mapSize.set(512, 512)
       shadow.bias = -0.003
       shadow.normalBias = 0.03
       shadow.camera.near = 0.06
@@ -222,6 +221,14 @@ export function createLighting(scene, shell, plan) {
       l = (cfg.shadow && pool.shadow.pop()) || pool.plain.pop() || makeLight('plain')
       l.color.copy(color)
       l.decay = cfg.decay ?? 2
+      // oda lambası bütün raflara gölge düşürüyor, kenarları kırık görünmesin
+      const size = cfg.shadow && item.zone === 'room' ? 1024 : 512
+      if (l.shadow.mapSize.x !== size) {
+        l.shadow.mapSize.set(size, size)
+        l.shadow.map?.dispose()
+        l.shadow.map = null
+        l.shadow.needsUpdate = true
+      }
     }
     l.distance = cfg.distance || 6
     l.intensity = 0

@@ -290,7 +290,7 @@ export function wood(opts = {}) {
       ctx.beginPath()
       let cy = y
       ctx.moveTo(-5, cy)
-      for (let x = 0; x <= S; x += 48) {
+      for (let x = 0; x <= S + 48; x += 48) {
         cy += (rand() - 0.5) * 4
         ctx.lineTo(x, cy)
       }
@@ -1022,6 +1022,124 @@ export function haloStrip() {
     // tekrar ederse alt kenarın parlaklığı üst kenarda ince çizgi yapıyor
     map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping
     return { map }
+  })
+}
+
+// Delikli pano yüzeyi
+export function pegHoles(hex) {
+  return memo('pegHoles:' + hex, () => {
+    const S = 512
+    const { c, ctx } = canvas(S)
+    ctx.fillStyle = hex
+    ctx.fillRect(0, 0, S, S)
+    ctx.fillStyle = 'rgba(30,34,30,0.55)'
+    const step = 26
+    for (let y = step / 2; y < S; y += step) {
+      for (let x = step / 2; x < S; x += step) {
+        ctx.beginPath()
+        ctx.arc(x, y, 3.6, 0, 6.3)
+        ctx.fill()
+      }
+    }
+    grain(ctx, S, S, 8, 503)
+    return { map: tex(c, { repeat: [1, 1] }) }
+  })
+}
+
+// Mantar pano: haftalık plan, yapışkan notlar, fotoğraflar
+export function planBoard() {
+  return memo('planBoard', () => {
+    const W = 800
+    const H = 600
+    const { c, ctx } = canvas(W, H)
+    const rand = rng(509)
+    ctx.fillStyle = '#b48b5b'
+    ctx.fillRect(0, 0, W, H)
+    for (let i = 0; i < 9000; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(90,60,30,0.28)' : 'rgba(230,196,150,0.26)'
+      ctx.fillRect(rand() * W, rand() * H, 1 + rand() * 3, 1 + rand() * 3)
+    }
+    // haftalık plan
+    ctx.fillStyle = '#f6f1e6'
+    ctx.fillRect(34, 34, 400, 300)
+    ctx.fillStyle = '#7f8f7c'
+    ctx.fillRect(34, 34, 400, 42)
+    ctx.strokeStyle = 'rgba(70,64,56,0.4)'
+    ctx.lineWidth = 2
+    for (let i = 1; i < 7; i++) {
+      ctx.beginPath()
+      ctx.moveTo(34 + (i * 400) / 7, 76)
+      ctx.lineTo(34 + (i * 400) / 7, 334)
+      ctx.stroke()
+    }
+    for (let i = 1; i < 5; i++) {
+      ctx.beginPath()
+      ctx.moveTo(34, 76 + (i * 258) / 5)
+      ctx.lineTo(434, 76 + (i * 258) / 5)
+      ctx.stroke()
+    }
+    for (let i = 0; i < 16; i++) {
+      const cx = Math.floor(rand() * 7)
+      const cy = Math.floor(rand() * 5)
+      ctx.fillStyle = ['#d9a48c', '#b9c8b4', '#e7c98f'][i % 3]
+      ctx.fillRect(38 + (cx * 400) / 7, 80 + (cy * 258) / 5, 48, 18)
+    }
+    // yapışkan notlar
+    const note = (x, y, col, r) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(r)
+      ctx.fillStyle = 'rgba(40,30,20,0.25)'
+      ctx.fillRect(5, 6, 120, 120)
+      ctx.fillStyle = col
+      ctx.fillRect(0, 0, 120, 120)
+      ctx.fillStyle = 'rgba(50,44,38,0.6)'
+      for (let i = 0; i < 5; i++) ctx.fillRect(14, 22 + i * 18, 60 + rand() * 34, 3)
+      ctx.restore()
+    }
+    note(476, 46, '#f0dd8f', -0.05)
+    note(624, 70, '#efc2ae', 0.06)
+    note(60, 378, '#bfd0b8', 0.04)
+    // fotoğraflar
+    const photo = (x, y, r, a, b) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(r)
+      ctx.fillStyle = 'rgba(40,30,20,0.25)'
+      ctx.fillRect(5, 6, 132, 158)
+      ctx.fillStyle = '#fbf7ee'
+      ctx.fillRect(0, 0, 132, 158)
+      const g = ctx.createLinearGradient(0, 8, 0, 124)
+      g.addColorStop(0, a)
+      g.addColorStop(1, b)
+      ctx.fillStyle = g
+      ctx.fillRect(8, 8, 116, 116)
+      ctx.fillStyle = 'rgba(255,245,230,0.8)'
+      ctx.beginPath()
+      ctx.arc(52, 74, 16, 0, 6.3)
+      ctx.arc(82, 74, 16, 0, 6.3)
+      ctx.fill()
+      ctx.restore()
+    }
+    photo(226, 372, -0.05, '#e9b89c', '#7f8f7c')
+    photo(392, 356, 0.05, '#c9d6de', '#b9745a')
+    photo(570, 330, -0.03, '#f0d9a8', '#8b6f56')
+    // raptiyeler
+    ;[
+      [536, 52],
+      [684, 76],
+      [120, 384],
+      [292, 376],
+      [458, 360],
+      [636, 334],
+      [234, 40],
+    ].forEach(([x, y], i) => {
+      ctx.fillStyle = ['#b9745a', '#3f4a47', '#c9a25a'][i % 3]
+      ctx.beginPath()
+      ctx.arc(x, y, 8, 0, 6.3)
+      ctx.fill()
+    })
+    return { map: tex(c) }
   })
 }
 

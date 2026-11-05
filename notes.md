@@ -185,6 +185,24 @@ gelsin diye. Klima dış duvarda ve yatağa doğrudan üflemiyor. Dolap kapı du
 sürgülü, ortası ayna. Işık katmanları sıcak: hasır avize, başucu lambaları, başlık
 LED'i, masa lambası.
 
+### Yaşam Odamız (hazır tasarım)
+
+Her şeyin tek odada yaşandığı sıkı yerleşim. Yatak nişini bölücü küp raf ayırıyor, nişin
+dışında koltuk köşesi ve açık askı var. Depolama duvarın üst yarısına taşındı:
+
+- 12.8 m duvar rafı (ikisi 2.2 m üstünde, nadir kullanılan eşya için)
+- 16 gözlü iki yönlü küp raf, 4 baza çekmecesi, 2 tekerlekli çekmece
+- Delikli pano, plan panosu, mandallı askı, takı panosu, çamaşır sepeti
+
+Bilerek kabul edilen sıkışıklık: King bu yerleşime sığmıyor, Queen kullanıldı. Yatağın iki
+yanında yaklaşık 35 cm kalıyor, ayak ucunda sandalye içerideyken en dar geçiş yaklaşık
+40 cm. Sandalye dışarı çekilince TV ve makyaj tarafına geçiş kapanır. Baza çekmeceleri de
+bu boşluğa ancak açılır; gerçek ölçü alınmadan satın alınmamalı.
+
+Yeni eşyalar `src/room/lib/assetsStorage.js` içinde. Bir düzen değişince gezilebilirliği
+yalnız görüntüden değil, `_canStand` ile de kontrol et: ilk yerleşimde TV tarafı kapıdan
+hiç ulaşılamıyordu ve bu ekranda görünmüyordu.
+
 ### Hız
 
 Işık sayısı asla değişmez (söndürmek parlaklığı 0 yapmaktır), yoksa Windows + Intel

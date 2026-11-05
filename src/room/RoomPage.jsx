@@ -133,7 +133,7 @@ export default function RoomPage({ onOpenMonths }) {
       const def = ASSETS[type]
       const [x, z] = targetSpot()
       const wallish = type === 'framedArt' || type === 'photoPanel'
-      const ceiling = ['domeLight', 'pendantLamp', 'stemLamp', 'pendantGlobe', 'rattanPendant'].includes(type)
+      const ceiling = ['domeLight', 'pendantLamp', 'stemLamp', 'pendantGlobe', 'rattanPendant', 'hangingPlant'].includes(type)
       const id = newId(type)
       const item = {
         id,

@@ -9,11 +9,11 @@ import { B, CYL, RB, at, fabricPanel, frameBars, mesh, std } from './assetKit'
 
 // Dokulu materyalleri paylaş ki her eşya kendi kopyasını yaratmasın
 const cache = new Map()
-const shared = (key, make) => {
+export const shared = (key, make) => {
   if (!cache.has(key)) cache.set(key, make())
   return cache.get(key)
 }
-const linen = (hex, roughness = 0.95) =>
+export const linen = (hex, roughness = 0.95) =>
   shared('linen' + hex, () =>
     std({ ...T.fabric({ base: hex, seed: 113, weave: 2, repeat: [3, 3] }), roughness, bumpScale: 0.003 })
   )
@@ -26,15 +26,25 @@ const softLinen = (hex) =>
       side: THREE.DoubleSide,
     })
   )
-const knit = (hex) =>
+export const knit = (hex) =>
   shared('knit' + hex, () =>
     std({ ...T.knit(hex), roughness: 1, bumpScale: 0.012, side: THREE.DoubleSide })
   )
-const oak = () =>
+export const oak = () =>
   shared('oak', () => std({ ...T.wood({ base: '#c7a073', streak: '#9a7648', seed: 91 }), roughness: 0.5 }))
-const lacquer = (hex) => shared('lacquer' + hex, () => std({ color: hex, roughness: 0.38 }))
-const steel = () => shared('steel', () => std({ color: 0x1f1e1d, roughness: 0.42, metalness: 0.5 }))
-const brass = () => shared('brass', () => std({ color: 0xc9a25a, roughness: 0.28, metalness: 0.95 }))
+// Dikey levhalar için: damar boyuna gitsin
+export const oakV = () =>
+  shared('oakV', () => {
+    const m = oak().clone()
+    m.map = m.map.clone()
+    m.map.center.set(0.5, 0.5)
+    m.map.rotation = Math.PI / 2
+    m.map.needsUpdate = true
+    return m
+  })
+export const lacquer = (hex) => shared('lacquer' + hex, () => std({ color: hex, roughness: 0.38 }))
+export const steel = () => shared('steel', () => std({ color: 0x1f1e1d, roughness: 0.42, metalness: 0.5 }))
+export const brass = () => shared('brass', () => std({ color: 0xc9a25a, roughness: 0.28, metalness: 0.95 }))
 const rattanMat = () =>
   shared('rattan', () => {
     const t = T.rattan()
@@ -70,7 +80,7 @@ function pillowGeo(w, h, d) {
   g.computeVertexNormals()
   return g
 }
-const pillow = (w, h, d, m) => mesh(pillowGeo(w, h, d), m)
+export const pillow = (w, h, d, m) => mesh(pillowGeo(w, h, d), m)
 
 // Bir kutunun üstüne serilmiş kumaş: üstte hafif kırışık, kenarlarda dökülme.
 // Baş ucu açık kalır. Yerel başlangıç üst yüzeyin ortası.
@@ -143,6 +153,17 @@ function designBed(M, p, defW) {
       g.add(at(leg, sx * (w / 2 - 0.08), legH / 2, sz * (l / 2 - 0.08)))
     })
   )
+  if (p.drawers) {
+    // baza altı çekmeceler: iki yanda ikişer tane
+    ;[-1, 1].forEach((s) => {
+      ;[-1, 1].forEach((n) => {
+        const z = (n * l) / 4
+        const x = s * (w / 2 + 0.07)
+        g.add(at(B(0.012, 0.2, l / 2 - 0.1, oak()), x, 0.215, z))
+        g.add(at(B(0.01, 0.012, 0.18, brass()), x + s * 0.01, 0.275, z))
+      })
+    })
+  }
   const mattressY = legH + railH
   const mattressH = 0.26
   g.add(at(RB(w, mattressH, l, 0.06, lacquer('#f4f1ea')), 0, mattressY + mattressH / 2, 0))
@@ -360,7 +381,8 @@ export const DESIGN_ASSETS = {
       m.userData.glowOpacity = p.strength ?? 0.8
       const plane = mesh(new THREE.PlaneGeometry(w, h), m, false, false)
       plane.userData.noRay = true
-      g.add(at(plane, 0, h / 2, 0))
+      if (p.flip) plane.rotation.z = Math.PI
+      g.add(at(plane, 0, p.flip ? -h / 2 : h / 2, 0))
       g.userData.lightOffset = new THREE.Vector3(0, 0.1, 0.1)
       g.userData.glow = [m]
       return g
@@ -516,8 +538,34 @@ export const DESIGN_ASSETS = {
         bar(0.024, 0.024, d - 0.12, x, h - 0.042, 0)
       })
       bar(w - 0.18, 0.024, 0.024, 0, h - 0.13, -d / 2 + 0.06)
-      // masaüstü: dizüstü, not defteri, kupa
-      if (p.setup !== false) {
+      if (p.setup === 'duo') {
+        // iki kişilik düzen: solda ekran + klavye, sağda dizüstü
+        const lx = p.lx ?? -w / 4
+        const rx = p.rx ?? w / 4
+        const top = h + 0.012
+        if (p.inbox !== false) {
+          // evrak rafı: iki katlı tepsi
+          const ix = -w / 2 + 0.2
+          ;[0, 0.075].forEach((o) => {
+            g.add(at(B(0.25, 0.008, 0.33, oak()), ix, top + 0.01 + o, 0.08))
+            g.add(at(B(0.22, 0.012, 0.3, lacquer('#efe6d6')), ix, top + 0.022 + o, 0.08))
+          })
+          ;[-1, 1].forEach((s) => g.add(at(B(0.006, 0.09, 0.3, oak()), ix + s * 0.122, top + 0.05, 0.08)))
+        }
+        g.add(at(B(0.62, 0.003, 0.32, lacquer('#3f4a47'), false, true), lx, top + 0.0015, 0.1))
+        g.add(at(RB(0.56, 0.32, 0.03, 0.01, lacquer('#232323')), lx, top + 0.27, -0.17))
+        g.add(at(B(0.05, 0.11, 0.03, steel()), lx, top + 0.055, -0.19))
+        g.add(at(RB(0.2, 0.012, 0.15, 0.005, steel()), lx, top + 0.011, -0.18))
+        g.add(at(RB(0.38, 0.016, 0.12, 0.006, lacquer('#e6dccb')), lx, top + 0.018, 0.11))
+        g.add(at(B(0.62, 0.003, 0.32, lacquer('#c9bda9'), false, true), rx, top + 0.0015, 0.1))
+        g.add(at(RB(0.33, 0.012, 0.23, 0.006, lacquer('#b9bcc0')), rx, top + 0.016, 0.09))
+        const lidA = RB(0.33, 0.21, 0.008, 0.006, lacquer('#b9bcc0'))
+        lidA.rotation.x = -0.28
+        g.add(at(lidA, rx, top + 0.125, -0.05))
+        g.add(at(CYL(0.038, 0.034, 0.09, lacquer('#d9a48c'), 16), rx + 0.27, top + 0.048, 0.18))
+        g.add(at(CYL(0.038, 0.034, 0.09, lacquer('#7f8f7c'), 16), lx + 0.33, top + 0.048, 0.18))
+      } else if (p.setup !== false) {
+        // masaüstü: dizüstü, not defteri, kupa
         g.add(at(RB(0.33, 0.012, 0.23, 0.006, lacquer('#b9bcc0')), 0.02, h + 0.008, 0.04))
         const lid = RB(0.33, 0.21, 0.008, 0.006, lacquer('#b9bcc0'))
         lid.rotation.x = -0.28

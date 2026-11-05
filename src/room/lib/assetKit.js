@@ -53,6 +53,7 @@ export function roundedBoxGeo(w, h, d, r = 0.05) {
   geo.center()
   return geo
 }
+// Dikkat: pah dışa doğru eklendiği için genişlik ve yükseklik 2r kadar büyük çıkar.
 export const RB = (w, h, d, r, mat, cast = true, rec = true) => mesh(roundedBoxGeo(w, h, d, r), mat, cast, rec)
 
 // Dört kenar çıtası: resim çerçeveleri için
