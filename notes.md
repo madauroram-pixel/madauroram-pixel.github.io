@@ -222,7 +222,8 @@ src/room/
   lib/passage.js      geçişler: en dar yer ve oraya giden yol
   lib/shell.js        duvar, kapı, pencere, zemin
   lib/assets*.js      eşya kütüphanesi (ortak parçalar assetKit.js);
-                      assetsProducts.js: almayı düşündüğümüz gerçek ürünler
+                      assetsProducts.js: almayı düşündüğümüz gerçek ürünler,
+                      assetsFitted.js: ölçüye dolap takımı
   lib/materials.js    malzemeler
   lib/textures.js     kodla çizilen dokular
   lib/lighting.js     güneş, gece, lambalar
@@ -243,7 +244,7 @@ public/room-decoders/ Draco ve KTX2 çözücüleri
 |-------|--------------|
 | ana sayfa | 96 KB |
 | three.js | 159 KB (3B bölüm açılınca) |
-| Odamız | 202 KB (bu sayfa açılınca) |
+| Odamız | 212 KB (bu sayfa açılınca) |
 
 Model yükleyicileri ve çözücüler sadece gerektiğinde iner. Sitenin kendisi için
 sınır derdi yok; GitHub Pages sınırı yayımlanan site için 1 GB, trafik için ayda
@@ -292,11 +293,30 @@ Bedeli: pencereye yatağın üstünden uzanılır, yani açmak zahmetli. Dolap K
 14 cm dar. Başlık paneli camın alt 22 cm'ini kapatır. TV, duvardaki 7 cm'lik çıkıntı yüzünden
 kollu askı ister.
 
+### Dolaplı Yatak (hazır tasarım)
+
+Yatak (Queen) kapıya doğru kaydı, etrafı ölçüye dolap: iki yanda 64'er cm boy dolabı,
+komodinlerin ve yatağın üstünde kemerli kapaklı üst dolaplar, altlarında LED. Takım kapı
+duvarından kolonun öbür kenarına kadar 388 cm; kolon tarafındaki parçalar 8 cm daha sığ, yani
+ön yüz tek hizada kalıyor ve kolon görünmüyor. Pencere tarafındaki 130 cm boş: klima yerinde,
+altında çalışma masası.
+
+Modelde en dar yer yatağın ayak ucuyla TV arası, 77 cm. Yatak üstü dolabın altı yerden 150 cm:
+yatakta oturunca baş değmesin diye. Komodinler 40 cm geniş, pencere tarafındaki 37 cm derin.
+Parçalar tek tek eşya (`lib/assetsFitted.js`), ölçüleri Eşyalar sekmesinden ayrı ayrı değişir.
+
+### Klimanın yeri
+
+Tesisatı kanepe duvarında, kolon ile pencere duvarı arasındaki 130 cm'lik parçada. Odanın şu
+anki hali dışındaki bütün düzenlerde klima orada (`x -5.275, y 2.15`). Önüne sarkıt lamba ya da
+raf koyma: bu yüzden King, Queen ve Pencere Altı'nda başucu sarkıtları abajura döndü, Yaşam'da
+yüksek raf 120 cm'ye kısaldı. Plan - 1'de çiçek tablosu kolona taşındı.
+
 ### Yaşam Odamız (hazır tasarım)
 
 Her şeyin tek odada yaşandığı sıkı yerleşim. Yatak nişini bölücü küp raf ayırıyor, nişin
 dışında koltuk köşesi ve açık askı var. Depolama duvarın üst yarısına taşındı: yaklaşık
-12 m duvar rafı (7 m kadarı 2 m'nin üstünde, nadir kullanılan eşya için), 12 gözlü iki
+11 m duvar rafı (6 m kadarı 2 m'nin üstünde, nadir kullanılan eşya için), 12 gözlü iki
 yönlü küp raf, baza çekmeceleri, 2 tekerlekli çekmece, delikli pano, plan panosu ve
 çamaşır sepeti.
 

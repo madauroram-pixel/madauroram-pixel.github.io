@@ -18,6 +18,9 @@ masası, koltuk köşesi ve açık kıyafet askısı bir arada.
 
 `pencere-alti.json` yatağı pencerenin altına çeviren hal: iki yanı açık, odanın ortası boş.
 
+`dolapli-yatak.json` yatağı kapıya doğru kaydırıp etrafını dolapla çevirir; klima ve çalışma
+masası pencere tarafında kalır.
+
 Dosyaları elle değiştirirken öğe kimliklerini benzersiz tut. Hepsi metreyle ölçülen odaya (300 × 525 × 250 cm) göre yerleştirildi. Ölçü alınmadan önce
 kaydedilmiş eski düzenler açılırken duvarlar gerçek ölçülere çekilir, eşyalar en yakın
 duvarlarına taşınır.

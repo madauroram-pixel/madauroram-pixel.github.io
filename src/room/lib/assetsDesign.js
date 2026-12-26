@@ -144,11 +144,18 @@ export function drapedCover(w, l, m, o = {}) {
 }
 
 // ------------------------------------------------------------------- YATAK
+const BEDDING = {
+  // sage: ilk tasarımların adaçayı + kiremit takımı
+  sage: { frame: '#c9bda9', duvet: '#f3eee4', cuff: '#e9e1d3', throw: '#7f8f7c', back: '#d6cbb9', lumbar: '#d9a48c', a: '#7f8f7c', b: '#b9745a' },
+  olive: { frame: '#cdbfab', duvet: '#eadfce', cuff: '#e3d6c2', throw: '#74785a', back: '#ddd0bc', lumbar: '#d9c7ab', a: '#6f7355', b: '#6f7355', fringe: true },
+}
+
 function designBed(M, p, defW) {
+  const tone = BEDDING[p.tone] || BEDDING.sage
   const w = p.w ?? defW
   const l = p.l ?? 2.0
   const g = new THREE.Group()
-  const frame = linen('#c9bda9')
+  const frame = linen(tone.frame)
   const legH = 0.1
   const railH = 0.24
   g.add(at(RB(w + 0.06, railH, l + 0.05, 0.035, frame), 0, legH + railH / 2, 0))
@@ -189,7 +196,7 @@ function designBed(M, p, defW) {
 
   // yorgan: başta üçte bir açık, kenarlardan dökülüyor
   const duvetL = l * 0.8
-  const duvet = drapedCover(w + 0.03, duvetL, softLinen('#f3eee4'), {
+  const duvet = drapedCover(w + 0.03, duvetL, softLinen(tone.duvet), {
     dropSide: 0.3,
     dropFoot: 0.3,
     r: 0.05,
@@ -198,7 +205,7 @@ function designBed(M, p, defW) {
   })
   g.add(at(duvet, 0, top + 0.05, l / 2 - duvetL / 2 + 0.03))
   // yorganın baş tarafı dışa katlanmış: ayrı parça değil, aynı kumaş gibi dökülür
-  const cuff = drapedCover(w + 0.05, 0.34, softLinen('#e9e1d3'), {
+  const cuff = drapedCover(w + 0.05, 0.34, softLinen(tone.cuff), {
     dropSide: 0.29,
     dropFoot: 0,
     r: 0.05,
@@ -211,7 +218,7 @@ function designBed(M, p, defW) {
   g.add(at(cuff, 0, top + 0.066, -l / 2 + l * 0.2 + 0.17))
   // ayak ucunda örgü battaniye
   const throwL = 0.72
-  const blanket = drapedCover(w + 0.15, throwL, knit('#7f8f7c'), {
+  const blanket = drapedCover(w + 0.15, throwL, knit(tone.throw), {
     dropSide: 0.25,
     dropFoot: 0,
     r: 0.05,
@@ -222,23 +229,34 @@ function designBed(M, p, defW) {
     nv: 26,
   })
   g.add(at(blanket, 0, top + 0.072, l / 2 - throwL / 2 - 0.12))
+  if (tone.fringe) {
+    const wool = lacquer(tone.throw)
+    ;[-1, 1].forEach((s) => {
+      for (let i = 0; i < 24; i++) {
+        const z = l / 2 - 0.12 - throwL + (throwL * (i + 0.5)) / 24
+        const tassel = CYL(0.007, 0.004, 0.07, wool, 6)
+        tassel.rotation.x = Math.sin(i * 2.3) * 0.12
+        g.add(at(tassel, s * (w / 2 + 0.09), top + 0.072 - 0.05 - 0.25 - 0.03, z))
+      }
+    })
+  }
 
   // yastıklar: arkada iki kare, önde uyku yastıkları, ortada küçük kırlent
   const half = w / 2
   const backW = Math.min(0.8, (w - 0.08) / 2)
   ;[-1, 1].forEach((s) => {
-    const euro = pillow(backW, 0.17, 0.56, linen('#d6cbb9'))
+    const euro = pillow(backW, 0.17, 0.56, linen(tone.back))
     euro.rotation.x = 1.3
     g.add(at(euro, s * (half / 2), top + 0.28, -l / 2 + 0.09))
     const sleep = pillow(backW - 0.04, 0.17, 0.5, linen('#f6f2ea'))
     sleep.rotation.x = 0.82
     g.add(at(sleep, s * (half / 2), top + 0.24, -l / 2 + 0.3))
   })
-  const lumbar = pillow(0.62, 0.16, 0.32, linen('#d9a48c'))
+  const lumbar = pillow(0.62, 0.16, 0.32, linen(tone.lumbar))
   lumbar.rotation.x = 0.86
   g.add(at(lumbar, 0, top + 0.2, -l / 2 + 0.44))
   ;[-1, 1].forEach((s) => {
-    const c = pillow(0.4, 0.15, 0.4, linen(s < 0 ? '#7f8f7c' : '#b9745a'))
+    const c = pillow(0.4, 0.15, 0.4, linen(s < 0 ? tone.a : tone.b))
     c.rotation.set(0.86, s * 0.14, 0)
     g.add(at(c, s * (half / 2 + 0.04), top + 0.22, -l / 2 + 0.47))
   })

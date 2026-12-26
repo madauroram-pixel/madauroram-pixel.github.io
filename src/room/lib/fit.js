@@ -26,8 +26,8 @@ export const SOFT = new Set([
   'ventLouver',
   'paperHolder',
 ])
-const CHAIRS = new Set(['chair', 'armChair', 'deskChair', 'vanityStool', 'pouf'])
-const TABLES = new Set(['desk', 'workDesk', 'makeupVanity', 'photoTable'])
+const CHAIRS = new Set(['chair', 'armChair', 'deskChair', 'vanityStool', 'pouf', 'barrelChair'])
+const TABLES = new Set(['desk', 'workDesk', 'makeupVanity', 'photoTable', 'fittedDesk'])
 
 // Duvara asılanlar: bir şeyin üstünde durmaz, eklenince en yakın duvara takılır
 export const WALL_HUNG = new Set([
@@ -51,6 +51,8 @@ export const WALL_HUNG = new Set([
   'jewelryBoard',
   'towelRadiator',
   'waterHeater',
+  'archUpper',
+  'archMirror',
 ])
 // Ölçüye yapılıp kolonu içine alan parçalar
 const WRAPS = new Set(['headboardPanel'])
@@ -76,6 +78,9 @@ const PAIRS = [
   ['headboardPanel', 'bed'],
   ['headboardPanel', 'bedQueen'],
   ['headboardPanel', 'bedKing'],
+  ['flutedPanel', 'bed'],
+  ['flutedPanel', 'bedQueen'],
+  ['flutedPanel', 'bedKing'],
 ]
 const paired = (a, b) => PAIRS.some((p) => p.includes(a) && p.includes(b) && a !== b)
 

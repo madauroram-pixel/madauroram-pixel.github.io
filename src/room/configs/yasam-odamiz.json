@@ -446,19 +446,16 @@
     },
     {
       "id": "pendant-l",
-      "type": "pendantGlobe",
+      "type": "globeLamp",
       "name": "Başucu lambası (sol)",
       "zone": "room",
       "pos": [
-        -5.615,
-        2.5,
-        4.07
+        -5.725,
+        0.58,
+        4.25
       ],
       "rot": 0,
       "scale": 1,
-      "params": {
-        "drop": 1.05
-      },
       "light": {
         "color": "#ffdcb8",
         "intensity": 1.5,
@@ -515,16 +512,16 @@
       "name": "Yatak üstü yüksek raf",
       "zone": "room",
       "pos": [
-        -4.655,
+        -4.155,
         2.02,
         4.308
       ],
       "rot": 180,
       "scale": 1,
       "params": {
-        "w": 2.2,
+        "w": 1.2,
         "d": 0.26,
-        "fill": "box,linenBox,box,linenBox,box",
+        "fill": "box,linenBox,box",
         "seed": 9
       }
     },
@@ -942,11 +939,11 @@
       "name": "Klima",
       "zone": "room",
       "pos": [
-        -5.923,
+        -5.275,
         2.15,
-        2
+        4.518
       ],
-      "rot": 90,
+      "rot": 180,
       "scale": 1
     },
     {

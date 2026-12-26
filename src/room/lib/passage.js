@@ -15,19 +15,21 @@ const HEAD = 1.5 // bundan yüksekte başlayan raf yolu kesmez
 const LOW = 0.1 // halı kadar alçak şey yolu kesmez
 
 // İtilip çekilen oturaklar yol kapatmış sayılmaz
-const MOVABLE = new Set(['deskChair', 'vanityStool', 'pouf', 'chair', 'armChair'])
+const MOVABLE = new Set(['deskChair', 'vanityStool', 'pouf', 'chair', 'armChair', 'barrelChair'])
 
 const GOALS = {
   bed: 'Yatak',
   bedQueen: 'Yatak',
   bedKing: 'Yatak',
   customWardrobe: 'Dolap',
+  archWardrobe: 'Dolap',
   cabinet: 'Dolap',
   shelfUnit: 'Raf',
   cubeShelf: 'Raf',
   clothesRail: 'Askı',
   desk: 'Masa',
   workDesk: 'Masa',
+  fittedDesk: 'Masa',
   makeupVanity: 'Makyaj masası',
   sofa: 'Kanepe',
   loungeChair: 'Koltuk',

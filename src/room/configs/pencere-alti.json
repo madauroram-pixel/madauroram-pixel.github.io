@@ -482,19 +482,16 @@
     },
     {
       "id": "pendant-l",
-      "type": "pendantGlobe",
+      "type": "globeLamp",
       "name": "Başucu lambası (sol)",
       "zone": "room",
       "pos": [
-        -5.585,
-        2.5,
+        -5.785,
+        0.54,
         4.2
       ],
       "rot": 0,
       "scale": 1,
-      "params": {
-        "drop": 1.05
-      },
       "light": {
         "color": "#ffdcb8",
         "intensity": 1.5,
@@ -505,19 +502,16 @@
     },
     {
       "id": "pendant-r",
-      "type": "pendantGlobe",
+      "type": "globeLamp",
       "name": "Başucu lambası (sağ)",
       "zone": "room",
       "pos": [
-        -5.585,
-        2.5,
+        -5.785,
+        0.54,
         1.8
       ],
       "rot": 0,
       "scale": 1,
-      "params": {
-        "drop": 1.05
-      },
       "light": {
         "color": "#ffdcb8",
         "intensity": 1.5,
@@ -816,11 +810,11 @@
       "name": "Klima",
       "zone": "room",
       "pos": [
-        -5.923,
+        -5.275,
         2.15,
-        2
+        4.518
       ],
-      "rot": 90,
+      "rot": 180,
       "scale": 1
     },
     {

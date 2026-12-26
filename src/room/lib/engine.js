@@ -36,7 +36,7 @@ const IDLE_DUST_MS = 66 // toz süzülürken duran kamerada ~15 kare
 const IDLE_MS = 400 // hiçbir şey yoksa sadece nabız
 
 // Odanın görüntüsünü yansıtan eşyalar (makyaj aynası, dolap aynası)
-const MIRROR_TYPES = new Set(['makeupVanity', 'customWardrobe'])
+const MIRROR_TYPES = new Set(['makeupVanity', 'customWardrobe', 'archMirror'])
 
 const MIN_SCALE = 0.625
 const SLOW_MS = 30 // bundan yavaşsa çözünürlük iner (~33 fps altı)
@@ -470,7 +470,7 @@ export class RoomEngine {
       new THREE.Vector3(1, 1, 1)
     ).invert()
     e.group.traverse((o) => {
-      if (!o.isMesh || !o.geometry) return
+      if (!o.isMesh || !o.geometry || o.userData.noBox) return // noBox: sarkan yaprak gibi yer kaplamayan parça
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
       rel.multiplyMatrices(inv, o.matrixWorld)
       box.union(part.copy(o.geometry.boundingBox).applyMatrix4(rel))

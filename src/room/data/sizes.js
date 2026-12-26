@@ -49,6 +49,18 @@ export const SIZES = {
     fields: [W(0.8, 3.0, 1.92), D(0.35, 0.7, 0.6), H(1.8, 2.48, 2.36), ['doors', 'Kapak sayısı', 2, 5, 3]],
     presets: wide(100, 150, 180, 200, 250),
   },
+  archWardrobe: {
+    fields: [W(0.35, 1.6, 0.64), D(0.35, 0.7, 0.6), H(1.6, 2.48, 2.36), ['doors', 'Kapak sayısı', 1, 4, 1], ['drawers', 'Çekmece sayısı', 0, 4, 2]],
+    presets: wide(50, 60, 80, 100),
+  },
+  archUpper: {
+    fields: [W(0.3, 2.6, 1.8), D(0.25, 0.6, 0.34), H(0.4, 1.2, 0.86), ['niche', 'Alttaki açık raf', 0, 0.35, 0.24], ['doors', 'Kapak sayısı', 1, 6, 4]],
+  },
+  drawerNightstand: { fields: [W(0.3, 0.8, 0.4), D(0.3, 0.6, 0.45), H(0.4, 0.8, 0.56), ['drawers', 'Çekmece sayısı', 1, 4, 2]] },
+  flutedPanel: { fields: [W(0.8, 3.0, 1.8), H(0.8, 2.2, 1.5)] },
+  fittedDesk: { fields: box(1.28, 0.75, 0.58), presets: wide(100, 120, 140) },
+  archMirror: { fields: [W(0.35, 0.9, 0.5), H(1.0, 2.0, 1.6)] },
+  drumLamp: { fields: [['r', 'Yarıçap', 0.15, 0.4, 0.24]] },
   shelfUnit: { fields: box(0.92, 1.86, 0.44), presets: wide(60, 80, 100) },
   cabinet: { fields: box(1.02, 0.86, 0.5), presets: wide(80, 100, 120) },
   smallCabinet: { fields: box(0.5, 0.62, 0.35) },
@@ -128,4 +140,4 @@ export const SIZES = {
 }
 
 // Sayıyla gösterilen ama santim olmayan alanlar
-export const PLAIN_FIELDS = { doors: 1, cols: 1, rows: 1, inches: 1 }
+export const PLAIN_FIELDS = { doors: 1, drawers: 1, cols: 1, rows: 1, inches: 1 }
