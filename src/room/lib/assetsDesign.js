@@ -85,14 +85,18 @@ export const pillow = (w, h, d, m) => mesh(pillowGeo(w, h, d), m)
 // Bir kutunun üstüne serilmiş kumaş: üstte hafif kırışık, kenarlarda dökülme.
 // Baş ucu açık kalır. Yerel başlangıç üst yüzeyin ortası.
 export function drapedCover(w, l, m, o = {}) {
-  const { dropSide = 0.26, dropFoot = 0.26, r = 0.04, wrinkle = 0.007, seed = 3, nu = 46, nv = 58 } = o
+  // shift: alttaki kumaşın kırışıklarını izlemek için uzunluk yönünde kaydırma
+  const { dropSide = 0.26, dropFoot = 0.26, r = 0.04, wrinkle = 0.007, seed = 3, nu = 46, nv = 58, shift = 0 } = o
   const half = w / 2
   const flat = half - r
   const arc = (Math.PI / 2) * r
   const Su = flat + arc + dropSide
-  const flatV = l - r
-  const Sv = flatV + arc + dropFoot
-  const profile = (s, end) => {
+  // ayak ucundan sarkmıyorsa kenarı kumaş kalınlığı kadar kıvrılır, alttakine batmaz
+  const rv = dropFoot ? r : 0.016
+  const flatV = l - rv
+  const Sv = flatV + (Math.PI / 2) * rv + dropFoot
+  const profile = (s, end, r) => {
+    const arc = (Math.PI / 2) * r
     const a = Math.abs(s)
     const sign = s < 0 ? -1 : 1
     if (a <= end) return [s, 0]
@@ -107,17 +111,18 @@ export function drapedCover(w, l, m, o = {}) {
   const idx = []
   for (let j = 0; j <= nv; j++) {
     const sv = (Sv * j) / nv
-    const [pz, yb] = profile(sv, flatV)
+    const [pz, yb] = profile(sv, flatV, rv)
     for (let i = 0; i <= nu; i++) {
       const su = -Su + (2 * Su * i) / nu
-      const [px, ya] = profile(su, flat)
+      const [px, ya] = profile(su, flat, r)
       let y = Math.min(ya, yb)
       const onTop = ya === 0 && yb === 0
-      const n = Math.sin(px * 6.5 + seed) * Math.sin(pz * 5.1 + seed * 1.7) + 0.5 * Math.sin(px * 13 + pz * 9 + seed)
+      const q = pz + shift
+      const n = Math.sin(px * 6.5 + seed) * Math.sin(q * 5.1 + seed * 1.7) + 0.5 * Math.sin(px * 13 + q * 9 + seed)
       y += n * wrinkle * (onTop ? 1 : 0.5)
       const side = Math.min(1, -ya / (dropSide || 1))
       const foot = Math.min(1, -yb / (dropFoot || 1))
-      const x = px + (su < 0 ? -1 : 1) * side * (0.012 + 0.011 * Math.sin(pz * 15 + seed))
+      const x = px + (su < 0 ? -1 : 1) * side * (0.012 + 0.011 * Math.sin(q * 15 + seed))
       const z = pz + foot * (0.012 + 0.011 * Math.sin(px * 14 + seed))
       pos.push(x, y, z - l / 2)
       uv.push(su, sv)
@@ -197,10 +202,11 @@ function designBed(M, p, defW) {
     dropSide: 0.29,
     dropFoot: 0,
     r: 0.05,
-    wrinkle: 0.005,
-    seed: 7,
+    wrinkle: 0.009,
+    seed: 2,
+    shift: -0.03,
     nu: 42,
-    nv: 12,
+    nv: 16,
   })
   g.add(at(cuff, 0, top + 0.066, -l / 2 + l * 0.2 + 0.17))
   // ayak ucunda örgü battaniye
@@ -209,10 +215,11 @@ function designBed(M, p, defW) {
     dropSide: 0.25,
     dropFoot: 0,
     r: 0.05,
-    wrinkle: 0.006,
-    seed: 5,
+    wrinkle: 0.009,
+    seed: 2,
+    shift: duvetL - throwL - 0.15,
     nu: 42,
-    nv: 18,
+    nv: 26,
   })
   g.add(at(blanket, 0, top + 0.072, l / 2 - throwL / 2 - 0.12))
 
@@ -272,7 +279,12 @@ export const DESIGN_ASSETS = {
         c.scale.z = 0.5
         g.add(at(c, -w / 2 + step * (i + 0.5), h / 2, d / 2 - 0.045))
       }
-      g.add(at(B(w + 0.02, 0.022, d + 0.02, oak()), 0, h + 0.011, 0))
+      // returns: kolonu içine alan yan kapaklar, duvara kadar uzanır
+      const back = p.returns ?? 0
+      if (back) {
+        ;[-1, 1].forEach((s) => g.add(at(B(0.02, h, back, m), s * (w / 2 - 0.01), h / 2, -d / 2 - back / 2)))
+      }
+      g.add(at(B(w + 0.02, 0.022, d + 0.02 + back, oak()), 0, h + 0.011, -back / 2))
       return g
     },
   },
@@ -397,7 +409,7 @@ export const DESIGN_ASSETS = {
     zone: 'room',
     build(M, p = {}) {
       const w = p.w ?? 1.92
-      const h = p.h ?? 2.72
+      const h = p.h ?? 2.36
       const d = p.d ?? 0.6
       const doors = p.doors ?? 3
       const mirrorDoor = p.mirrorDoor ?? 1
@@ -499,7 +511,7 @@ export const DESIGN_ASSETS = {
     label: 'Klima',
     icon: '❄️',
     zone: 'room',
-    mountY: 2.42,
+    mountY: 2.15,
     build(M, p = {}) {
       const w = p.w ?? 0.86
       const h = p.h ?? 0.29
@@ -763,7 +775,7 @@ export const DESIGN_ASSETS = {
     zone: 'room',
     build(M, p = {}) {
       const w = p.w ?? 2.0
-      const h = p.h ?? 2.68
+      const h = p.h ?? 2.36
       const g = new THREE.Group()
       g.add(at(B(w + 0.08, 0.025, 0.07, lacquer('#ece5d9')), 0, h, 0))
       const sheer = shared('sheer', () =>
@@ -880,7 +892,7 @@ export const DESIGN_ASSETS = {
     label: 'Büyük tablo',
     icon: '🖼️',
     zone: 'room',
-    mountY: 1.95,
+    mountY: 1.6,
     build(M, p = {}) {
       const w = p.w ?? 1.1
       const h = p.h ?? 0.75

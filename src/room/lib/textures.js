@@ -153,19 +153,18 @@ export function tileFloor(opts = {}) {
         ctx.fillRect(px, py, w, w)
         ctx.globalAlpha = 1
         // faint marbling inside each tile
-        for (let v = 0; v < 7 * veining; v++) {
-          ctx.strokeStyle = rand() > 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(120,110,95,0.16)'
-          ctx.lineWidth = 1 + rand() * 3
-          ctx.beginPath()
-          let vx = px + rand() * w
-          let vy = py + rand() * w
-          ctx.moveTo(vx, vy)
-          for (let k = 0; k < 5; k++) {
-            vx += (rand() - 0.5) * w * 0.5
-            vy += (rand() - 0.5) * w * 0.5
-            ctx.lineTo(vx, vy)
-          }
-          ctx.stroke()
+        for (let v = 0; v < 6 * veining; v++) {
+          const vx = px + rand() * w
+          const vy = py + rand() * w
+          const vr = w * (0.18 + rand() * 0.34)
+          const light = rand() > 0.5
+          const a = light ? 0.2 : 0.1
+          const rgb = light ? '255,255,255' : '120,100,70'
+          const cloud = ctx.createRadialGradient(vx, vy, 0, vx, vy, vr)
+          cloud.addColorStop(0, 'rgba(' + rgb + ',' + a + ')')
+          cloud.addColorStop(1, 'rgba(' + rgb + ',0)')
+          ctx.fillStyle = cloud
+          ctx.fillRect(px, py, w, w)
         }
         ctx.restore()
 
@@ -184,120 +183,180 @@ export function tileFloor(opts = {}) {
   })
 }
 
-// ------------------------------------------------------------ laminate wood
-export function laminate(opts = {}) {
-  const {
-    base = '#d6ad74',
-    dark = '#a67c49',
-    light = '#e9c999',
-    planks = 7,
-    seed = 23,
-    repeat = [1, 1],
-  } = opts
-  const key = ['lam', base, dark, light, planks, seed, repeat.join(',')].join(':')
-  return memo(key, () => {
+// Banyo duvarı: 15 cm beyaz parlak fayans. Yer yer dört fayansa yayılan kabartma
+// baklava deseni var; ışık vurunca belli belirsiz görünüyor.
+export function wallTiles() {
+  return memo('wallTiles', () => {
     const S = 1024
+    const cells = 6
+    const cell = S / cells
+    const gw = 3
     const { c, ctx } = canvas(S)
     const b = canvas(S)
-    const rand = rng(seed)
-    const h = S / planks
-    ctx.fillStyle = base
+    const r = canvas(S)
+    const rand = rng(67)
+    ctx.fillStyle = '#c3baa8'
     ctx.fillRect(0, 0, S, S)
-    b.ctx.fillStyle = '#d0d0d0'
+    b.ctx.fillStyle = '#303030'
     b.ctx.fillRect(0, 0, S, S)
+    r.ctx.fillStyle = '#c8c8c8'
+    r.ctx.fillRect(0, 0, S, S)
+    for (let y = 0; y < cells; y++) {
+      for (let x = 0; x < cells; x++) {
+        const px = x * cell + gw / 2
+        const py = y * cell + gw / 2
+        const w = cell - gw
+        const v = Math.round((rand() - 0.5) * 7)
+        ctx.fillStyle = 'rgb(' + (243 + v) + ',' + (241 + v) + ',' + (235 + v) + ')'
+        ctx.fillRect(px, py, w, w)
+        b.ctx.fillStyle = '#e0e0e0'
+        b.ctx.fillRect(px, py, w, w)
+        r.ctx.fillStyle = '#3a3a3a'
+        r.ctx.fillRect(px, py, w, w)
+      }
+    }
+    // kabartma baklava: 2x2 fayansın ortasında iç içe kareler
+    const cx = cell * 3
+    const cy = cell * 3
+    for (let k = 0; k < 4; k++) {
+      const R = cell * (0.96 - k * 0.17)
+      const path = (g) => {
+        g.beginPath()
+        g.moveTo(cx, cy - R)
+        g.lineTo(cx + R, cy)
+        g.lineTo(cx, cy + R)
+        g.lineTo(cx - R, cy)
+        g.closePath()
+        g.stroke()
+      }
+      ctx.strokeStyle = 'rgba(150,140,122,0.2)'
+      ctx.lineWidth = 3
+      path(ctx)
+      b.ctx.strokeStyle = '#8c8c8c'
+      b.ctx.lineWidth = 6
+      path(b.ctx)
+    }
+    grain(ctx, S, S, 5, 68)
+    return {
+      map: tex(c),
+      bumpMap: tex(b.c, { srgb: false }),
+      roughnessMap: tex(r.c, { srgb: false }),
+    }
+  })
+}
 
-    for (let p = 0; p < planks; p++) {
-      const y0 = p * h
-      const tone = (rand() - 0.5) * 0.14
+// ------------------------------------------------------------ laminate wood
+export function laminate(opts = {}) {
+  const { planks = 7, seed = 23 } = opts
+  return memo('lam:' + planks + ':' + seed, () => {
+    // 2,8 m x 1,4 m'lik parça: ton farkı olan meşe tahtalar, uzun damarlar
+    const W = 2048
+    const H = 1024
+    const { c, ctx } = canvas(W, H)
+    const b = canvas(W, H)
+    const rand = rng(seed)
+    const h = H / planks
+    const tones = ['#b68d60', '#b2895c', '#ba9165', '#ae8559', '#b88f63', '#b48b5f', '#bd956a']
+    b.ctx.fillStyle = '#d0d0d0'
+    b.ctx.fillRect(0, 0, W, H)
+    const board = (x0, x1, y0, tone) => {
       ctx.save()
       ctx.beginPath()
-      ctx.rect(0, y0, S, h)
+      ctx.rect(x0, y0, x1 - x0, h)
       ctx.clip()
-      ctx.fillStyle = base
-      ctx.fillRect(0, y0, S, h)
-      ctx.globalAlpha = Math.abs(tone)
-      ctx.fillStyle = tone > 0 ? light : dark
-      ctx.fillRect(0, y0, S, h)
-      ctx.globalAlpha = 1
-      for (let g = 0; g < 46; g++) {
-        const yy = y0 + rand() * h
-        ctx.strokeStyle =
-          rand() > 0.45
-            ? 'rgba(110,72,40,' + (0.05 + rand() * 0.14) + ')'
-            : 'rgba(255,228,190,' + (0.04 + rand() * 0.1) + ')'
-        ctx.lineWidth = 0.8 + rand() * 2.6
+      ctx.fillStyle = tone
+      ctx.fillRect(x0, y0, x1 - x0, h)
+      for (let g = 0; g < 70; g++) {
+        const light = rand() > 0.62
+        ctx.strokeStyle = light
+          ? 'rgba(236,208,168,' + (0.05 + rand() * 0.1) + ')'
+          : 'rgba(92,58,30,' + (0.03 + rand() * 0.1) + ')'
+        ctx.lineWidth = 0.7 + rand() * 1.9
         ctx.beginPath()
-        let cy = yy
-        ctx.moveTo(-10, cy)
-        for (let x = 0; x <= S; x += 64) {
-          cy += (rand() - 0.5) * 5
-          ctx.lineTo(x, cy)
+        let y = y0 + rand() * h
+        ctx.moveTo(x0, y)
+        for (let x = x0; x <= x1 + 90; x += 90) {
+          y += (rand() - 0.5) * 4
+          ctx.lineTo(x, y)
         }
         ctx.stroke()
       }
-      if (rand() > 0.55) {
-        const kx = rand() * S
-        const ky = y0 + h * (0.3 + rand() * 0.4)
-        for (let k = 0; k < 5; k++) {
-          ctx.strokeStyle = 'rgba(96,60,30,' + (0.16 - k * 0.025) + ')'
-          ctx.lineWidth = 1.6
+      // meşenin alev deseni: iç içe uzun kemerler
+      if (rand() > 0.35) {
+        const cx = x0 + rand() * (x1 - x0)
+        const cy = y0 + h * (0.35 + rand() * 0.3)
+        const n = 6 + Math.floor(rand() * 5)
+        for (let k = 0; k < n; k++) {
+          ctx.strokeStyle = 'rgba(96,60,32,' + (0.2 - k * 0.013) + ')'
+          ctx.lineWidth = 1.2 + rand() * 1.4
           ctx.beginPath()
-          ctx.ellipse(kx, ky, 6 + k * 7, 3 + k * 3.4, 0.4, 0, Math.PI * 2)
+          ctx.ellipse(cx, cy, 40 + k * 46, 4 + k * 6.4, (rand() - 0.5) * 0.015, 0, 6.3)
           ctx.stroke()
+        }
+        if (rand() > 0.55) {
+          ctx.fillStyle = 'rgba(74,44,22,0.4)'
+          ctx.beginPath()
+          ctx.ellipse(cx, cy, 9, 4, 0, 0, 6.3)
+          ctx.fill()
         }
       }
       ctx.restore()
-      ctx.strokeStyle = 'rgba(70,45,24,0.4)'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(0, y0)
-      ctx.lineTo(S, y0)
-      ctx.stroke()
+      ctx.fillStyle = 'rgba(72,46,24,0.3)'
+      ctx.fillRect(x0 - 1, y0, 2, h)
       b.ctx.fillStyle = '#303030'
-      b.ctx.fillRect(0, y0 - 1.5, S, 3)
-      const jx = (0.15 + rand() * 0.7) * S
-      ctx.beginPath()
-      ctx.moveTo(jx, y0)
-      ctx.lineTo(jx, y0 + h)
-      ctx.stroke()
-      b.ctx.fillRect(jx - 1.5, y0, 3, h)
+      b.ctx.fillRect(x0 - 1.5, y0, 3, h)
     }
-    grain(ctx, S, S, 9, seed + 3)
-    return {
-      map: tex(c, { repeat }),
-      bumpMap: tex(b.c, { repeat, srgb: false }),
+    for (let p = 0; p < planks; p++) {
+      const y0 = p * h
+      const off = (0.1 + rand() * 0.8) * W * 0.5
+      const t = () => tones[Math.floor(rand() * tones.length)]
+      const edge = t()
+      board(0, off, y0, edge)
+      board(off, off + W / 2, y0, t())
+      board(off + W / 2, W, y0, edge)
+      ctx.fillStyle = 'rgba(72,46,24,0.32)'
+      ctx.fillRect(0, y0 - 1, W, 2)
+      b.ctx.fillStyle = '#303030'
+      b.ctx.fillRect(0, y0 - 1.5, W, 3)
     }
+    grain(ctx, W, H, 9, seed + 3)
+    return { map: tex(c), bumpMap: tex(b.c, { srgb: false }) }
   })
 }
 
 // ------------------------------------------------------------- stained wood
 export function wood(opts = {}) {
-  const { base = '#5b2f1d', streak = '#3a1c0f', seed = 31, repeat = [1, 1] } = opts
-  const key = ['wood', base, streak, seed, repeat.join(',')].join(':')
+  const { base = '#5b2f1d', streak = '#3a1c0f', seed = 31, vertical = false, repeat = [1, 1] } = opts
+  const key = ['wood', base, streak, seed, vertical, repeat.join(',')].join(':')
   return memo(key, () => {
     const S = 512
     const { c, ctx } = canvas(S)
     const rand = rng(seed)
+    if (vertical) {
+      ctx.translate(S, 0)
+      ctx.rotate(Math.PI / 2)
+    }
     ctx.fillStyle = base
     ctx.fillRect(0, 0, S, S)
-    for (let g = 0; g < 150; g++) {
+    for (let g = 0; g < 190; g++) {
       const y = rand() * S
       ctx.strokeStyle =
-        rand() > 0.5
-          ? 'rgba(0,0,0,' + (0.04 + rand() * 0.1) + ')'
-          : 'rgba(255,220,180,' + (0.03 + rand() * 0.07) + ')'
-      ctx.lineWidth = 0.6 + rand() * 2.4
+        rand() > 0.42
+          ? 'rgba(20,6,0,' + (0.03 + rand() * 0.07) + ')'
+          : 'rgba(255,205,160,' + (0.015 + rand() * 0.04) + ')'
+      ctx.lineWidth = 0.6 + rand() * 1.8
       ctx.beginPath()
       let cy = y
       ctx.moveTo(-5, cy)
       for (let x = 0; x <= S + 48; x += 48) {
-        cy += (rand() - 0.5) * 4
+        cy += (rand() - 0.5) * 3
         ctx.lineTo(x, cy)
       }
       ctx.stroke()
     }
-    softBlobs(ctx, S, S, { count: 14, seed: seed + 9, color: streak, alpha: 0.08, r: 110 })
-    grain(ctx, S, S, 10, seed + 5)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    softBlobs(ctx, S, S, { count: 12, seed: seed + 9, color: streak, alpha: 0.1, r: 150 })
+    grain(ctx, S, S, 8, seed + 5)
     return { map: tex(c, { repeat }) }
   })
 }
@@ -330,45 +389,40 @@ export function fabric(opts = {}) {
 // -------------------------------------------------------------- duvet cover
 export function duvet() {
   return memo('duvet', () => {
-    const S = 512
+    // 1 m x 1 m: beyaz-lila zemin, yeşil yapraklı soluk lila çiçekler
+    const S = 1024
     const { c, ctx } = canvas(S)
-    ctx.fillStyle = '#f7f2f6'
-    ctx.fillRect(0, 0, S, S)
     const rand = rng(77)
-    const g = ctx.createLinearGradient(0, 0, 0, S)
-    g.addColorStop(0, 'rgba(197,170,214,0.55)')
-    g.addColorStop(0.45, 'rgba(255,255,255,0)')
-    ctx.fillStyle = g
+    ctx.fillStyle = '#efe8ee'
     ctx.fillRect(0, 0, S, S)
-    for (let i = 0; i < 34; i++) {
-      const x = rand() * S
-      const y = rand() * S
-      const r = 7 + rand() * 9
+    softBlobs(ctx, S, S, { count: 26, seed: 78, color: '#c9b2d6', alpha: 0.22, r: 170 })
+    for (let i = 0; i < 26; i++) {
+      const x = 60 + rand() * (S - 120)
+      const y = 60 + rand() * (S - 120)
+      const r = 11 + rand() * 13
       ctx.save()
       ctx.translate(x, y)
-      ctx.rotate(rand() * Math.PI)
-      for (let p = 0; p < 5; p++) {
-        ctx.fillStyle = 'rgba(214,196,226,' + (0.35 + rand() * 0.25) + ')'
+      ctx.rotate(rand() * 6.3)
+      for (let k = 0; k < 3; k++) {
+        ctx.fillStyle = 'rgba(150,172,132,' + (0.3 + rand() * 0.2) + ')'
         ctx.beginPath()
-        ctx.ellipse(
-          Math.cos((p / 5) * 6.28) * r,
-          Math.sin((p / 5) * 6.28) * r,
-          r * 0.6,
-          r * 0.34,
-          (p / 5) * 6.28,
-          0,
-          6.3
-        )
+        ctx.ellipse(r * 1.5, (k - 1) * r * 0.7, r * 0.9, r * 0.24, (k - 1) * 0.5, 0, 6.3)
         ctx.fill()
       }
-      ctx.fillStyle = 'rgba(236,214,160,0.6)'
+      for (let p = 0; p < 6; p++) {
+        ctx.fillStyle = 'rgba(' + (176 + rand() * 24) + ',' + (146 + rand() * 24) + ',198,0.5)'
+        ctx.beginPath()
+        ctx.ellipse(Math.cos(p * 1.047) * r * 0.7, Math.sin(p * 1.047) * r * 0.7, r * 0.56, r * 0.32, p * 1.047, 0, 6.3)
+        ctx.fill()
+      }
+      ctx.fillStyle = 'rgba(238,220,168,0.8)'
       ctx.beginPath()
-      ctx.arc(0, 0, r * 0.26, 0, 6.3)
+      ctx.arc(0, 0, r * 0.24, 0, 6.3)
       ctx.fill()
       ctx.restore()
     }
-    grain(ctx, S, S, 10, 91)
-    return { map: tex(c, { repeat: [1.4, 1.4] }) }
+    grain(ctx, S, S, 8, 91)
+    return { map: tex(c) }
   })
 }
 
@@ -376,34 +430,41 @@ export function duvet() {
 // Krem zemin üzerine kahve halkalı benekler (ortadaki perde)
 export function curtainPolka() {
   return memo('curtainPolka', () => {
+    // 36 cm'lik parça; dört sütun, kahve / bej / gri benekler
     const S = 512
     const { c, ctx } = canvas(S)
     const rand = rng(53)
-    ctx.fillStyle = '#e7e0d0'
+    ctx.fillStyle = '#e6e1d5'
     ctx.fillRect(0, 0, S, S)
-    for (let x = 0; x < S; x += 14) {
-      ctx.fillStyle = 'rgba(255,255,255,' + (0.03 + rand() * 0.06) + ')'
-      ctx.fillRect(x, 0, 7, S)
+    for (let x = 0; x < S; x += 6) {
+      ctx.fillStyle = 'rgba(120,110,92,' + rand() * 0.05 + ')'
+      ctx.fillRect(x, 0, 3, S)
     }
+    const tones = ['#6d5441', '#a8967c', '#8d8c88', '#5b4a3e', '#b9ab94']
     const step = 128
-    for (let y = 0; y < S; y += step) {
-      for (let x = 0; x < S; x += step) {
-        const cx = x + step / 2 + ((y / step) % 2 ? step / 2 : 0)
-        const cy = y + step / 2
-        const r = 22 + rand() * 12
-        const tone = rand()
-        ctx.fillStyle = tone > 0.5 ? 'rgba(112,84,58,0.9)' : 'rgba(150,128,102,0.85)'
+    for (let j = 0; j < 4; j++) {
+      for (let i = 0; i < 4; i++) {
+        const cx = i * step + step / 2
+        const cy = j * step + (i % 2 ? step * 0.75 : step * 0.25)
+        const r = 27 + rand() * 9
+        const tone = tones[Math.floor(rand() * tones.length)]
+        ctx.fillStyle = tone
+        ctx.globalAlpha = 0.9
         ctx.beginPath()
-        ctx.arc(cx % S, cy, r, 0, 6.3)
+        ctx.arc(cx, cy, r, 0, 6.3)
         ctx.fill()
-        ctx.fillStyle = 'rgba(231,224,208,0.85)'
-        ctx.beginPath()
-        ctx.arc(cx % S, cy, r * 0.55, 0, 6.3)
-        ctx.fill()
+        ctx.globalAlpha = 1
+        if (rand() > 0.6) {
+          ctx.strokeStyle = 'rgba(230,225,213,0.8)'
+          ctx.lineWidth = 5
+          ctx.beginPath()
+          ctx.arc(cx, cy, r * 0.62, 0, 6.3)
+          ctx.stroke()
+        }
       }
     }
-    grain(ctx, S, S, 10, 59)
-    return { map: tex(c, { repeat: [1, 2] }) }
+    grain(ctx, S, S, 9, 59)
+    return { map: tex(c, { repeat: [1.7, 6.5] }) }
   })
 }
 
@@ -413,7 +474,7 @@ export function curtainGrey() {
     const S = 512
     const { c, ctx } = canvas(S)
     const rand = rng(61)
-    ctx.fillStyle = '#a7adb0'
+    ctx.fillStyle = '#8f969a'
     ctx.fillRect(0, 0, S, S)
     for (let x = 0; x < S; x += 10) {
       ctx.fillStyle = 'rgba(0,0,0,' + rand() * 0.05 + ')'
@@ -435,29 +496,50 @@ export function curtainGrey() {
 // Kırlent: krem kumaş üzerine kahve çiçekler
 export function floralCushion() {
   return memo('floralCushion', () => {
-    const S = 256
+    const S = 512
     const { c, ctx } = canvas(S)
     const rand = rng(71)
-    ctx.fillStyle = '#ece5da'
+    ctx.fillStyle = '#e4dcd0'
     ctx.fillRect(0, 0, S, S)
-    for (let f = 0; f < 5; f++) {
-      const x = 40 + rand() * 176
-      const y = 40 + rand() * 176
+    const flower = (x, y, r) => {
       ctx.save()
       ctx.translate(x, y)
       ctx.rotate(rand() * 6.3)
-      for (let p = 0; p < 6; p++) {
-        ctx.rotate(1.047)
-        ctx.fillStyle = p % 2 ? 'rgba(92,62,50,0.9)' : 'rgba(140,100,84,0.9)'
+      for (let p = 0; p < 8; p++) {
+        ctx.rotate(0.785)
+        ctx.fillStyle = p % 2 ? 'rgba(70,46,38,0.88)' : 'rgba(128,96,80,0.82)'
         ctx.beginPath()
-        ctx.ellipse(0, 22, 8, 22, 0, 0, 6.3)
+        ctx.moveTo(0, 0)
+        ctx.quadraticCurveTo(r * 0.3, r * 0.5, 0, r)
+        ctx.quadraticCurveTo(-r * 0.3, r * 0.5, 0, 0)
         ctx.fill()
       }
+      ctx.fillStyle = '#d9cbb6'
+      ctx.beginPath()
+      ctx.arc(0, 0, r * 0.13, 0, 6.3)
+      ctx.fill()
       ctx.restore()
     }
-    grain(ctx, S, S, 10, 73)
-    // yuvarlak kutuların UV'si metre cinsinden, deseni kırlent boyutuna getir
-    return { map: tex(c, { repeat: [2.6, 2.6] }) }
+    ;[
+      [140, 150],
+      [350, 110],
+      [250, 290],
+      [110, 380],
+      [400, 350],
+      [270, 455],
+      [455, 215],
+      [40, 250],
+    ].forEach(([x, y], i) => {
+      ctx.strokeStyle = 'rgba(88,64,50,0.7)'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.quadraticCurveTo(x + 40 - rand() * 80, y + 60, x + 60 - rand() * 120, y + 110)
+      ctx.stroke()
+      flower(x, y, (i % 3 ? 44 : 60) + rand() * 14)
+    })
+    grain(ctx, S, S, 12, 73)
+    return { map: tex(c) }
   })
 }
 
@@ -482,92 +564,104 @@ export function frosted(opts = {}) {
 // --------------------------------------------------------------- framed art
 export function skylineArt() {
   return memo('skyline', () => {
-    const W = 512
-    const H = 360
+    // Suya yansıyan mavi-turkuaz şehir silüeti
+    const W = 768
+    const H = 540
     const { c, ctx } = canvas(W, H)
+    const rand = rng(101)
     const g = ctx.createLinearGradient(0, 0, 0, H)
-    g.addColorStop(0, '#0b1733')
-    g.addColorStop(0.55, '#20406e')
-    g.addColorStop(1, '#4a2d4a')
+    g.addColorStop(0, '#3f7f9f')
+    g.addColorStop(0.4, '#86b8c0')
+    g.addColorStop(0.62, '#b7b7a4')
+    g.addColorStop(0.7, '#3d5a6c')
+    g.addColorStop(1, '#1c3547')
     ctx.fillStyle = g
     ctx.fillRect(0, 0, W, H)
-    const rand = rng(101)
-    ctx.fillStyle = 'rgba(255,245,200,0.9)'
-    for (let i = 0; i < 60; i++) ctx.fillRect(rand() * W, rand() * H * 0.45, 1.6, 1.6)
+    softBlobs(ctx, W, H * 0.6, { count: 22, seed: 104, color: '#e6ecdf', alpha: 0.16, r: 120 })
+    ctx.fillStyle = 'rgba(252,248,226,0.95)'
     ctx.beginPath()
-    ctx.arc(W * 0.76, H * 0.18, 22, 0, 6.3)
-    ctx.fillStyle = 'rgba(255,250,215,0.95)'
+    ctx.arc(W * 0.6, H * 0.13, 17, 0, 6.3)
     ctx.fill()
-    const tones = ['#0d1b30', '#13243f', '#1b3050']
-    for (let layer = 0; layer < 3; layer++) {
-      const base = H * (0.62 + layer * 0.1)
-      let x = 0
+    const water = H * 0.7
+    const tones = ['#7397a6', '#4d7084', '#304f63']
+    tones.forEach((tone, layer) => {
+      let x = -10
       while (x < W) {
-        const w = 18 + rand() * 46
-        const h = (40 + rand() * 150) * (1 - layer * 0.22)
-        ctx.fillStyle = tones[layer]
-        ctx.fillRect(x, base - h, w, h + 40)
-        if (layer < 2) {
-          ctx.fillStyle = 'rgba(255,214,140,0.55)'
-          for (let wy = base - h + 8; wy < base; wy += 12) {
-            for (let wx = x + 4; wx < x + w - 4; wx += 10) {
-              if (rand() > 0.55) ctx.fillRect(wx, wy, 3.4, 5)
+        const w = 18 + rand() * 40
+        const peak = Math.exp(-Math.pow((x / W - 0.42) / 0.33, 2))
+        const h = (50 + rand() * 130 + peak * 130) * (1 - layer * 0.24)
+        ctx.fillStyle = tone
+        ctx.fillRect(x, water - h, w, h)
+        if (rand() > 0.6) ctx.fillRect(x + w * 0.42, water - h - 26, w * 0.14, 26)
+        // sudaki yansıma
+        ctx.globalAlpha = 0.35
+        ctx.fillRect(x, water, w, h * 0.42)
+        ctx.globalAlpha = 1
+        for (let wy = water - h + 7; wy < water - 5; wy += 9) {
+          for (let wx = x + 3; wx < x + w - 4; wx += 7) {
+            if (rand() > 0.66) {
+              ctx.fillStyle = rand() > 0.3 ? 'rgba(255,226,160,0.72)' : 'rgba(214,240,246,0.6)'
+              ctx.fillRect(wx, wy, 3, 4)
             }
           }
         }
-        x += w + 4 + rand() * 8
+        x += w + rand() * 7
       }
+    })
+    for (let i = 0; i < 240; i++) {
+      const y = water + 6 + rand() * (H - water - 10)
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,214,140,0.3)' : 'rgba(170,214,224,0.28)'
+      ctx.fillRect(rand() * W, y, 8 + rand() * 30, 1.8)
     }
-    ctx.fillStyle = 'rgba(10,14,28,0.9)'
-    ctx.fillRect(0, H * 0.9, W, H)
-    return { map: tex(c, { repeat: [1, 1] }) }
+    grain(ctx, W, H, 14, 105)
+    return { map: tex(c) }
   })
 }
 
 export function flowerArt() {
   return memo('flowerArt', () => {
-    const W = 360
-    const H = 300
+    // Gri-yeşil fonda kırmızı-turuncu gelincikler
+    const W = 480
+    const H = 320
     const { c, ctx } = canvas(W, H)
-    ctx.fillStyle = '#f3ece0'
-    ctx.fillRect(0, 0, W, H)
     const rand = rng(131)
-    ctx.strokeStyle = '#4e6b43'
-    ctx.lineWidth = 3
-    for (let s = 0; s < 6; s++) {
-      const x = W * (0.3 + rand() * 0.4)
+    const g = ctx.createLinearGradient(0, 0, 0, H)
+    g.addColorStop(0, '#c2cab8')
+    g.addColorStop(1, '#8c9a80')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, W, H)
+    softBlobs(ctx, W, H, { count: 30, seed: 132, color: '#5f7355', alpha: 0.14, r: 80 })
+    for (let i = 0; i < 90; i++) {
+      const x = rand() * W
+      ctx.strokeStyle = 'rgba(66,88,54,' + (0.2 + rand() * 0.4) + ')'
+      ctx.lineWidth = 1 + rand() * 2
       ctx.beginPath()
-      ctx.moveTo(x, H * 0.95)
-      ctx.quadraticCurveTo(
-        x + (rand() - 0.5) * 70,
-        H * 0.6,
-        x + (rand() - 0.5) * 90,
-        H * (0.25 + rand() * 0.2)
-      )
+      ctx.moveTo(x, H)
+      ctx.quadraticCurveTo(x + (rand() - 0.5) * 30, H * 0.8, x + (rand() - 0.5) * 70, H * (0.5 + rand() * 0.35))
       ctx.stroke()
     }
-    for (let f = 0; f < 9; f++) {
-      const x = W * (0.22 + rand() * 0.56)
-      const y = H * (0.2 + rand() * 0.42)
-      const r = 14 + rand() * 12
-      for (let p = 0; p < 6; p++) {
-        ctx.fillStyle =
-          'rgba(' + (210 + rand() * 40) + ',' + (70 + rand() * 60) + ',' + (90 + rand() * 50) + ',0.9)'
+    const poppies = Array.from({ length: 11 }, () => [W * (0.12 + rand() * 0.76), H * (0.24 + rand() * 0.44)])
+    poppies.forEach(([x, y]) => {
+      ctx.strokeStyle = 'rgba(58,82,48,0.85)'
+      ctx.lineWidth = 2.4
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.quadraticCurveTo(x + (rand() - 0.5) * 30, (y + H) / 2, x + (rand() - 0.5) * 50, H)
+      ctx.stroke()
+      const r = 15 + rand() * 15
+      for (let p = 0; p < 5; p++) {
+        ctx.fillStyle = 'rgba(' + (188 + rand() * 40) + ',' + (54 + rand() * 60) + ',' + (30 + rand() * 30) + ',0.86)'
         ctx.beginPath()
-        ctx.ellipse(
-          x + Math.cos((p / 6) * 6.3) * r * 0.7,
-          y + Math.sin((p / 6) * 6.3) * r * 0.7,
-          r * 0.52,
-          r * 0.3,
-          (p / 6) * 6.3,
-          0,
-          6.3
-        )
+        ctx.ellipse(x + Math.cos(p * 1.26) * r * 0.45, y + Math.sin(p * 1.26) * r * 0.34, r * 0.66, r * 0.48, p * 1.26, 0, 6.3)
         ctx.fill()
       }
-    }
-    grain(ctx, W, H, 14, 137)
-    return { map: tex(c, { repeat: [1, 1] }) }
+      ctx.fillStyle = 'rgba(40,24,22,0.85)'
+      ctx.beginPath()
+      ctx.arc(x, y, r * 0.2, 0, 6.3)
+      ctx.fill()
+    })
+    grain(ctx, W, H, 16, 137)
+    return { map: tex(c) }
   })
 }
 
@@ -633,59 +727,60 @@ export function screen(opts = {}) {
 // What you see through the window: the neighbouring block, like in the photos.
 export function cityView(night = false) {
   return memo('cityView:' + night, () => {
-    const W = 1024
-    const H = 512
+    // Karşı apartman: pembemsi sıva, beyaz çerçeveli demirli pencereler
+    const W = 1536
+    const H = 960
     const { c, ctx } = canvas(W, H)
-    const rand = rng(307)
-    const sky = ctx.createLinearGradient(0, 0, 0, H)
-    if (night) {
-      sky.addColorStop(0, '#0a1326')
-      sky.addColorStop(0.6, '#1b2340')
-      sky.addColorStop(1, '#2d2a3c')
-    } else {
-      sky.addColorStop(0, '#9dc3e6')
-      sky.addColorStop(0.65, '#cfe2f3')
-      sky.addColorStop(1, '#e8edf0')
-    }
-    ctx.fillStyle = sky
+    const rand = rng(night ? 303 : 302)
+    ctx.fillStyle = night ? '#1b1a26' : '#d9c3c6'
     ctx.fillRect(0, 0, W, H)
-    if (night) {
-      ctx.fillStyle = 'rgba(255,255,230,0.8)'
-      for (let i = 0; i < 90; i++) ctx.fillRect(rand() * W, rand() * H * 0.5, 1.5, 1.5)
-    }
-    // facing apartment block (pink render, like the view in the photos)
-    const bx = W * 0.05
-    const bw = W * 0.9
-    const by = H * 0.12
-    ctx.fillStyle = night ? '#4a3a44' : '#e7c9ce'
-    ctx.fillRect(bx, by, bw, H - by)
-    ctx.fillStyle = night ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.25)'
-    for (let f = 0; f < 6; f++) ctx.fillRect(bx, by + f * ((H - by) / 6), bw, 6)
-    for (let f = 0; f < 6; f++) {
-      for (let w = 0; w < 7; w++) {
-        const wx = bx + 40 + w * (bw / 7)
-        const wy = by + 26 + f * ((H - by) / 6)
-        const ww = bw / 7 - 46
-        const wh = (H - by) / 6 - 52
+    softBlobs(ctx, W, H, { count: 40, seed: 304, color: night ? '#000000' : '#9a8286', alpha: 0.1, r: 220 })
+    const fh = 240 // kat yüksekliği
+    for (let y = -40, f = 0; y < H; y += fh, f++) {
+      ctx.fillStyle = night ? '#26242f' : '#ece4e0'
+      ctx.fillRect(0, y + fh - 34, W, 34)
+      ctx.fillStyle = 'rgba(0,0,0,0.16)'
+      ctx.fillRect(0, y + fh, W, 5)
+      for (let x = 60, k = 0; x < W; x += 250, k++) {
+        const balcony = (k + f) % 4 === 1
+        const w = balcony ? 190 : 124
+        const h = 128
+        const wy = y + 48
+        ctx.fillStyle = night ? '#34323e' : '#f3f0ec'
+        ctx.fillRect(x - 9, wy - 9, w + 18, h + 18)
         const lit = night && rand() > 0.55
-        ctx.fillStyle = lit ? 'rgba(255,208,140,0.95)' : night ? '#1b2232' : '#6e8597'
-        ctx.fillRect(wx, wy, ww, wh)
-        ctx.strokeStyle = night ? '#2a2230' : '#f3e4e6'
-        ctx.lineWidth = 5
-        ctx.strokeRect(wx, wy, ww, wh)
-        // balcony rail
-        ctx.strokeStyle = night ? 'rgba(220,220,220,0.25)' : 'rgba(120,120,120,0.5)'
-        ctx.lineWidth = 2
-        for (let b = 0; b < 8; b++) {
+        const g = ctx.createLinearGradient(0, wy, 0, wy + h)
+        if (night) {
+          g.addColorStop(0, lit ? '#ffd58c' : '#10131c')
+          g.addColorStop(1, lit ? '#d99a4e' : '#0b0d14')
+        } else {
+          g.addColorStop(0, '#6f8291')
+          g.addColorStop(1, '#36424d')
+        }
+        ctx.fillStyle = g
+        ctx.fillRect(x, wy, w, h)
+        // tül perde
+        if (!night || lit) {
+          ctx.fillStyle = night ? 'rgba(255,240,214,0.35)' : 'rgba(232,236,238,0.5)'
+          ctx.fillRect(x, wy, w * (0.25 + rand() * 0.4), h)
+        }
+        ctx.fillStyle = night ? '#34323e' : '#f3f0ec'
+        for (let m = 1; m < (balcony ? 3 : 2); m++) ctx.fillRect(x + (w * m) / (balcony ? 3 : 2) - 4, wy, 8, h)
+        ctx.strokeStyle = night ? 'rgba(10,10,14,0.8)' : 'rgba(250,250,250,0.75)'
+        ctx.lineWidth = 2.4
+        for (let b = 0; b <= w; b += 15) {
           ctx.beginPath()
-          ctx.moveTo(wx + (b * ww) / 8, wy + wh * 0.45)
-          ctx.lineTo(wx + (b * ww) / 8, wy + wh)
+          ctx.moveTo(x + b, wy + h * 0.52)
+          ctx.lineTo(x + b, wy + h + 4)
           ctx.stroke()
         }
+        ctx.strokeRect(x, wy + h * 0.52, w, h * 0.48 + 4)
+        ctx.fillStyle = 'rgba(0,0,0,0.13)'
+        ctx.fillRect(x - 12, wy + h + 9, w + 24, 7)
       }
     }
-    grain(ctx, W, H, 10, 311)
-    return { map: tex(c, { repeat: [1, 1] }) }
+    grain(ctx, W, H, 12, 305)
+    return { map: tex(c) }
   })
 }
 
@@ -693,24 +788,44 @@ export function cityView(night = false) {
 export function sepiaArt() {
   return memo('sepiaArt', () => {
     const W = 300
-    const H = 420
+    const H = 460
     const { c, ctx } = canvas(W, H)
-    ctx.fillStyle = '#1b1610'
+    const poly = (fill, ...pts) => {
+      ctx.fillStyle = fill
+      ctx.beginPath()
+      pts.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x * W, y * H))
+      ctx.fill()
+    }
+    // kaçış noktası (.42,.5): tavan, iki duvar, zemin
+    ctx.fillStyle = '#14101a'
     ctx.fillRect(0, 0, W, H)
-    const g = ctx.createRadialGradient(W * 0.55, H * 0.55, 10, W * 0.55, H * 0.55, 220)
-    g.addColorStop(0, 'rgba(226,196,150,0.75)')
-    g.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, W, H)
-    ctx.fillStyle = 'rgba(12,9,6,0.92)'
-    for (let i = 0; i < 5; i++) ctx.fillRect(W * (0.08 + i * 0.2), H * 0.1, 22, H * 0.72)
-    ctx.fillStyle = 'rgba(240,218,178,0.5)'
-    for (let i = 0; i < 9; i++) ctx.fillRect(W * 0.2, H * (0.62 + i * 0.035), W * 0.7, 5)
-    ctx.fillStyle = 'rgba(10,8,6,0.95)'
+    const sky = ctx.createLinearGradient(0, 0, W * 0.4, H * 0.45)
+    sky.addColorStop(0, '#3f2f3a')
+    sky.addColorStop(1, '#a5806f')
+    poly(sky, [0, 0], [1, 0], [0.5, 0.42], [0.34, 0.42], [0, 0.2])
+    poly('#3b2b33', [0, 0.2], [0.34, 0.42], [0.34, 0.6], [0, 0.82])
+    poly('#4a3636', [1, 0], [0.5, 0.42], [0.5, 0.6], [1, 0.72])
+    poly('#0d0a11', [0.34, 0.42], [0.5, 0.42], [0.5, 0.6], [0.34, 0.6])
+    for (let i = 0; i < 7; i++) {
+      const t = i / 7
+      const x = 0.52 + 0.46 * t * t
+      poly('rgba(16,11,15,0.75)', [x, 0.42 - 0.4 * t * t], [x + 0.02 + 0.04 * t, 0.4 - 0.4 * t * t], [x + 0.02 + 0.04 * t, 0.62 + 0.1 * t], [x, 0.61 + 0.1 * t])
+    }
+    // sütun aralarından yere düşen ışık
+    for (let i = 0; i < 6; i++) {
+      const y = 0.6 + i * 0.028 + i * i * 0.004
+      const k = 1 + i * 0.35
+      poly('rgba(238,214,190,0.86)', [0.3 - i * 0.03, y + 0.012 * k], [0.62 + i * 0.05, y - 0.012 * k], [0.72 + i * 0.05, y - 0.004 * k], [0.36 - i * 0.03, y + 0.022 * k])
+    }
+    poly('rgba(238,214,190,0.5)', [0.25, 0.97], [0.8, 0.9], [1, 0.93], [0.5, 1])
+    ctx.fillStyle = '#0a070c'
     ctx.beginPath()
-    ctx.ellipse(W * 0.5, H * 0.66, 12, 26, 0, 0, 6.3)
+    ctx.ellipse(W * 0.47, H * 0.57, 9, 24, 0, 0, 6.3)
     ctx.fill()
-    grain(ctx, W, H, 18, 241)
+    ctx.strokeStyle = 'rgba(226,206,196,0.7)'
+    ctx.lineWidth = 3
+    ctx.strokeRect(1.5, 1.5, W - 3, H - 3)
+    grain(ctx, W, H, 16, 241)
     return { map: tex(c) }
   })
 }
@@ -745,45 +860,134 @@ export function seaArt() {
 // Lavabo dolabındaki gül çıkartması
 export function roseDecal() {
   return memo('roseDecal', () => {
-    const W = 200
-    const H = 420
+    const W = 256
+    const H = 768
     const { c, ctx } = canvas(W, H)
-    ctx.fillStyle = '#f4efe3'
+    const rand = rng(409)
+    ctx.fillStyle = '#f1ecdf'
     ctx.fillRect(0, 0, W, H)
-    ctx.strokeStyle = '#3f4a35'
-    ctx.lineWidth = 5
-    ctx.beginPath()
-    ctx.moveTo(W * 0.45, H * 0.96)
-    ctx.quadraticCurveTo(W * 0.6, H * 0.6, W * 0.5, H * 0.2)
-    ctx.stroke()
-    ctx.fillStyle = '#44503a'
-    ;[0.72, 0.56, 0.42].forEach((t, i) => {
+    const stem = (pts) => {
+      ctx.strokeStyle = '#3f4a35'
+      ctx.lineWidth = 5
+      ctx.lineCap = 'round'
       ctx.beginPath()
-      ctx.ellipse(W * (i % 2 ? 0.72 : 0.3), H * t, 26, 11, i % 2 ? -0.5 : 0.5, 0, 6.3)
-      ctx.fill()
-    })
-    ;[
-      [0.5, 0.16, 38],
-      [0.74, 0.34, 20],
-    ].forEach(([x, y, r]) => {
-      ctx.fillStyle = '#8c1420'
+      ctx.moveTo(...pts[0])
+      ctx.bezierCurveTo(...pts[1], ...pts[2], ...pts[3])
+      ctx.stroke()
+    }
+    const leaf = (x, y, a, r) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(a)
+      ctx.fillStyle = rand() > 0.5 ? '#44503a' : '#5b684b'
       ctx.beginPath()
-      ctx.arc(W * x, H * y, r, 0, 6.3)
+      ctx.moveTo(0, 0)
+      ctx.quadraticCurveTo(r * 0.5, -r * 0.45, r, 0)
+      ctx.quadraticCurveTo(r * 0.5, r * 0.45, 0, 0)
       ctx.fill()
-      ctx.strokeStyle = '#c23a44'
-      ctx.lineWidth = 3
-      for (let k = 1; k < 4; k++) {
-        ctx.beginPath()
-        ctx.arc(W * x, H * y, r * (k / 4), k, k + 4)
-        ctx.stroke()
+      ctx.restore()
+    }
+    const rose = (x, y, r) => {
+      for (let ring = 0; ring < 4; ring++) {
+        const n = 7 - ring
+        const rr = r * (1 - ring * 0.24)
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * 6.283 + ring * 0.6
+          const v = 118 + ring * 16 + rand() * 34
+          ctx.fillStyle = 'rgb(' + v + ',' + (18 + ring * 5 + rand() * 14) + ',' + (30 + rand() * 12) + ')'
+          ctx.beginPath()
+          ctx.ellipse(x + Math.cos(a) * rr * 0.52, y + Math.sin(a) * rr * 0.46, rr * 0.54, rr * 0.4, a, 0, 6.3)
+          ctx.fill()
+        }
       }
-    })
+      ctx.strokeStyle = 'rgba(66,6,14,0.7)'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      for (let t = 0; t < 11; t += 0.3) ctx.lineTo(x + Math.cos(t) * t * r * 0.03, y + Math.sin(t) * t * r * 0.027)
+      ctx.stroke()
+    }
+    stem([[118, 700], [96, 560], [150, 420], [140, 250]])
+    stem([[116, 600], [130, 540], [180, 520], [196, 450]])
+    ;[
+      [112, 640, 2.6, 58],
+      [106, 590, -0.4, 60],
+      [118, 500, 3.5, 64],
+      [128, 440, -0.7, 58],
+      [138, 360, 3.0, 54],
+      [172, 520, 0.5, 46],
+      [142, 310, -0.3, 44],
+    ].forEach((l) => leaf(...l))
+    rose(140, 220, 56)
+    rose(198, 430, 34)
     return { map: tex(c) }
   })
 }
 
 // Lamba çevresindeki yumuşak ışıma. Kare başına tam ekran bloom hesaplamak
 // yerine lambanın üstüne konan tek bir saydam kare.
+// Duşakabin camındaki dört süs: tarak kabuğu, iki sarmal kabuk, mercan
+export function shellDecals() {
+  return memo('shellDecals', () => {
+    const S = 256
+    const { c, ctx } = canvas(S * 4, S)
+    const rand = rng(97)
+    const fan = (x, y, r, spread, ribs, a, b) => {
+      for (let i = 0; i < ribs; i++) {
+        const t = -Math.PI / 2 - spread / 2 + (spread * i) / (ribs - 1)
+        ctx.fillStyle = i % 2 ? a : b
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.ellipse(x + Math.cos(t) * r * 0.55, y + Math.sin(t) * r * 0.55, r * 0.5, r * 0.12, t, 0, 6.3)
+        ctx.fill()
+      }
+    }
+    fan(S * 0.5, S * 0.82, S * 0.68, 2.5, 13, '#c98a4e', '#e6b67c')
+    ;[
+      [1.5, '#c06a2e', '#f0c89a'],
+      [2.5, '#b98d78', '#ead9cb'],
+    ].forEach(([cx, a, b]) => {
+      for (let i = 0; i < 9; i++) {
+        const k = 1 - i / 9
+        ctx.fillStyle = i % 2 ? a : b
+        ctx.beginPath()
+        ctx.ellipse(S * cx + (i - 4) * 5, S * (0.76 - i * 0.065), S * 0.2 * k + 5, S * 0.065, -0.25, 0, 6.3)
+        ctx.fill()
+      }
+    })
+    for (let i = 0; i < 46; i++) {
+      const t = rand() * 6.28
+      const r = S * (0.16 + rand() * 0.28)
+      ctx.fillStyle = ['#f4ece0', '#e3cdb4', '#d49468', '#fbf7f0'][i % 4]
+      ctx.beginPath()
+      ctx.ellipse(S * 3.5 + Math.cos(t) * r * 0.6, S * 0.5 + Math.sin(t) * r * 0.6, r * 0.42, S * 0.03, t, 0, 6.3)
+      ctx.fill()
+    }
+    return { map: tex(c) }
+  })
+}
+
+// Eşyanın altındaki temas gölgesi: ortası koyu, kenarı eriyen dikdörtgen
+export function contactShadow() {
+  return memo('contactShadow', () => {
+    const S = 128
+    const { c, ctx } = canvas(S)
+    const img = ctx.createImageData(S, S)
+    const edge = (t) => {
+      const k = Math.min(1, Math.max(0, Math.min(t, 1 - t) / 0.16))
+      return k * k * (3 - 2 * k)
+    }
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const i = (y * S + x) * 4
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255
+        img.data[i + 3] = 255 * edge((x + 0.5) / S) * edge((y + 0.5) / S)
+      }
+    }
+    ctx.putImageData(img, 0, 0)
+    return { map: tex(c) }
+  })
+}
+
 export function glowSprite() {
   return memo('glowSprite', () => {
     const S = 128

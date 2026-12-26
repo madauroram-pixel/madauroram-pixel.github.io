@@ -15,13 +15,6 @@ export function scaleUV(geo, u, v) {
   return geo
 }
 
-// BoxGeometry'de her yüzün 4 köşesi var; sıra +x -x +y -y +z -z
-export function scaleBoxFaceUV(geo, face, u, v) {
-  const a = geo.attributes.uv
-  for (let i = face * 4; i < face * 4 + 4; i++) a.setXY(i, a.getX(i) * u, a.getY(i) * v)
-  a.needsUpdate = true
-}
-
 function pieces(mesh) {
   const { geometry, material } = mesh
   if (!Array.isArray(material)) return [{ geometry: geometry.clone(), material }]

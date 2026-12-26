@@ -8,13 +8,16 @@
 //   3) Repo               : src/room/configs/ içine atılan .zip dosyaları
 //                           sayfada "Hazır düzenler" olarak listelenir.
 //                           Adı "varsayilan.zip" olan, ilk açılışta yüklenir.
+//   4) Bağlantı           : fotoğraf/model içermeyen düzen adresin içine sığar;
+//                           açan kişiye yüklenir, sunucuya bir şey gitmez.
 //
 // Zip yapısı:
 //   config.json
 //   assets/<id>/<dosya yolu>
 // ---------------------------------------------------------------------------
-import { DEFAULT_PLAN, DEFAULT_SETTINGS } from '../data/defaults'
+import { DEFAULT_ITEMS, DEFAULT_PLAN, DEFAULT_SETTINGS } from '../data/defaults'
 import { getAsset, putAsset, storeImage } from './assetStore'
+import { isLegacyPlan, migrateLegacy } from './plan'
 
 export const CONFIG_FORMAT = 'odamiz-config'
 export const CONFIG_VERSION = 1
@@ -43,8 +46,38 @@ function mergeShape(base, input) {
   return out
 }
 
-export const normalizePlan = (plan) => mergeShape(DEFAULT_PLAN, plan || {})
+// 30 m'den büyük duvar bozuk veridir; sayfayı kilitlemesin
+const capNumbers = (v) =>
+  typeof v === 'number' ? Math.min(30, Math.max(-30, v)) : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, capNumbers(x)])) : v
+export const normalizePlan = (plan) => capNumbers(mergeShape(DEFAULT_PLAN, plan || {}))
 export const normalizeSettings = (s) => ({ ...mergeShape(DEFAULT_SETTINGS, s || {}), view: 'orbit' })
+
+const MAX_ITEMS = 400
+const LIMIT = 60 // metre: bundan uzaktaki konum bozuk veridir
+const bounded = (v, lo, hi, or) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or)
+
+// Dosya ya da bağlantıdan gelen ayarlar: yalnızca sayı, metin, açık/kapalı.
+// Fotoğraf ancak depodan ya da gömülü olabilir; dış adrese istek atılmaz.
+function cleanParams(params) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return undefined
+  const out = {}
+  Object.entries(params).forEach(([k, v]) => {
+    if (typeof v === 'number' ? Number.isFinite(v) && Math.abs(v) < 1e4 : typeof v === 'boolean') out[k] = v
+    else if (typeof v !== 'string') return
+    else if (k === 'image') {
+      if (v.startsWith('asset:') || v.startsWith('data:image/')) out[k] = v
+    } else out[k] = v.slice(0, 300)
+  })
+  return out
+}
+function cleanLight(l) {
+  if (!l || typeof l !== 'object') return undefined
+  const out = { ...cleanParams(l) }
+  if (typeof out.color === 'string' && !/^#[0-9a-f]{3,8}$/i.test(out.color)) delete out.color
+  if ('intensity' in out) out.intensity = bounded(out.intensity, 0, 60, 4)
+  if ('distance' in out) out.distance = bounded(out.distance, 0, 40, 6)
+  return out
+}
 
 function normalizeItems(items) {
   if (!Array.isArray(items)) throw new Error('Dosyada eşya listesi yok.')
@@ -56,14 +89,32 @@ function normalizeItems(items) {
         typeof i.type === 'string' &&
         Array.isArray(i.pos) &&
         i.pos.length === 3 &&
-        i.pos.every(Number.isFinite)
+        i.pos.every((v) => Number.isFinite(v) && Math.abs(v) < LIMIT)
     )
+    .slice(0, MAX_ITEMS)
     .map((i, n) => {
       const id = typeof i.id === 'string' && i.id && !seen.has(i.id) ? i.id : i.type + '-' + n
       seen.add(id)
-      return { ...i, id, rot: Number.isFinite(i.rot) ? i.rot : 0, scale: Number.isFinite(i.scale) ? i.scale : 1 }
+      const it = {
+        id,
+        type: i.type,
+        name: typeof i.name === 'string' ? i.name.slice(0, 120) : i.type,
+        zone: typeof i.zone === 'string' ? i.zone : 'any',
+        pos: [...i.pos],
+        rot: bounded(i.rot, -3600, 3600, 0),
+        scale: bounded(i.scale, 0.05, 20, 1),
+      }
+      const params = cleanParams(i.params)
+      const light = cleanLight(i.light)
+      if (params) it.params = params
+      if (light) it.light = light
+      if (i.hidden === true) it.hidden = true
+      return it
     })
 }
+
+const isPoint = (p) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(v) && Math.abs(v) < LIMIT)
+const cleanCamera = (c) => (c && isPoint(c.pos) && isPoint(c.target) ? { pos: [...c.pos], target: [...c.target] } : null)
 
 export function normalizeConfig(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Geçerli bir düzen dosyası değil.')
@@ -72,17 +123,39 @@ export function normalizeConfig(raw) {
   if ((raw.version || 1) > CONFIG_VERSION) {
     throw new Error('Bu düzen sayfanın daha yeni bir sürümüyle yapılmış.')
   }
+  // Metreyle ölçmeden önceki düzenler yanlış bir odanın içinde duruyor: mimariyi
+  // gerçek ölçüyle değiştir, eşyaları yeni duvarlara taşı.
+  const legacy = isLegacyPlan(raw.plan)
+  let plan = raw.plan
+  let items = normalizeItems(raw.items)
+  if (legacy) ({ plan, items } = migrateLegacy(raw.plan, items, DEFAULT_PLAN, DEFAULT_ITEMS))
   return {
     format: CONFIG_FORMAT,
     version: CONFIG_VERSION,
-    name: typeof raw.name === 'string' ? raw.name : 'Düzen',
-    savedAt: raw.savedAt || null,
-    plan: normalizePlan(raw.plan),
-    items: normalizeItems(raw.items),
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 120) : 'Düzen',
+    savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : null,
+    migrated: legacy,
+    plan: normalizePlan(plan),
+    items,
     settings: normalizeSettings(raw.settings),
-    custom: Array.isArray(raw.custom) ? raw.custom.filter((c) => c && c.template) : [],
-    camera: raw.camera || null,
+    custom: Array.isArray(raw.custom)
+      ? raw.custom.filter((c) => c && typeof c.template === 'string').map((c) => ({ ...c, params: cleanParams(c.params) || {} }))
+      : [],
+    // eski kameranın baktığı yer artık başka bir yer
+    camera: legacy ? null : cleanCamera(raw.camera),
   }
+}
+
+// Yerleşimin parmak izi: kaydedildikten sonra duvar ya da eşya değişti mi?
+// Saat, ışık düğmesi gibi görünüm ayarları değişiklik sayılmaz.
+export function fingerprint({ plan, items }) {
+  const text = JSON.stringify([
+    plan,
+    items.map((i) => [i.id, i.type, i.name, i.pos, i.rot || 0, i.scale ?? 1, i.params || 0, !!i.hidden, i.light ? [i.light.color, i.light.intensity] : 0]),
+  ])
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36) + '.' + text.length.toString(36)
 }
 
 // O anki durumun tam kopyası
@@ -165,6 +238,29 @@ export function saveConfig(config, thumb, id) {
   return saveId
 }
 
+// Kaydedilmemiş yerleşimin üstüne başka düzen gelince eskisi kaybolmasın
+const AUTO = 'auto-'
+const AUTO_KEEP = 3
+export const isAutoSave = (s) => s.id.startsWith(AUTO)
+export function autoBackup(config, thumb) {
+  const list = readSaves()
+  const autos = list.filter(isAutoSave).sort((a, b) => (b.config.savedAt || '').localeCompare(a.config.savedAt || ''))
+  const keep = new Set(autos.slice(0, AUTO_KEEP - 1).map((s) => s.id))
+  const rest = list.filter((s) => !isAutoSave(s) || keep.has(s.id))
+  rest.push({ id: AUTO + Date.now().toString(36), thumb: thumb || null, config })
+  writeSaves(rest)
+}
+
+// "Masa pencerede" varsa "Masa pencerede (2)"
+export function freeName(name) {
+  const taken = new Set(readSaves().map((s) => s.config.name))
+  if (!taken.has(name)) return name
+  const stem = name.replace(/ \(\d+\)$/, '')
+  let n = 2
+  while (taken.has(stem + ' (' + n + ')')) n++
+  return stem + ' (' + n + ')'
+}
+
 export function deleteSave(id) {
   writeSaves(readSaves().filter((s) => s.id !== id))
 }
@@ -186,14 +282,11 @@ const safeName = (name) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'duzen'
 
-export async function exportConfig(config, { includeLibrary = false } = {}) {
-  const cfg = clone(config)
-  await inlineImagesToAssets(cfg)
-  const ids = usedAssetIds(cfg, includeLibrary)
+// Verilen kimliklerin dosyalarını zip girdilerine çevir
+async function packAssets(ids) {
   const missing = []
   const assets = {}
   const entries = {}
-
   for (const id of ids) {
     const rec = await getAsset(id)
     if (!rec) {
@@ -213,17 +306,50 @@ export async function exportConfig(config, { includeLibrary = false } = {}) {
     }
   }
 
-  cfg.custom = libraryFor(cfg, ids)
+  return { missing, assets, entries }
+}
+
+async function makeZip(entries, jsonName, json) {
   const { strToU8, zip } = await import('three/examples/jsm/libs/fflate.module.js')
-  entries['config.json'] = [strToU8(JSON.stringify({ ...cfg, assets }, null, 2)), { level: 6 }]
-  const bytes = await new Promise((resolve, reject) => {
+  entries[jsonName] = [strToU8(JSON.stringify(json, null, 2)), { level: 6 }]
+  return new Promise((resolve, reject) => {
     zip(entries, (err, out) => (err ? reject(err) : resolve(out)))
   })
+}
+
+export async function exportConfig(config, { includeLibrary = false } = {}) {
+  const cfg = clone(config)
+  await inlineImagesToAssets(cfg)
+  const ids = usedAssetIds(cfg, includeLibrary)
+  const { missing, assets, entries } = await packAssets(ids)
+  cfg.custom = libraryFor(cfg, ids)
+  const bytes = await makeZip(entries, 'config.json', { ...cfg, assets })
   return {
     blob: new Blob([bytes], { type: 'application/zip' }),
     fileName: safeName(cfg.name) + '.zip',
     size: bytes.length,
     assetCount: Object.keys(assets).length,
+    missing,
+  }
+}
+
+// Bütün kayıtlı düzenler tek dosyada: tarayıcı değişince ya da silinince lazım
+const BACKUP_FORMAT = 'odamiz-yedek'
+const BACKUP_FILE = 'yedek.json'
+export async function exportAll() {
+  const saves = clone(readSaves())
+  const ids = new Set()
+  for (const s of saves) {
+    await inlineImagesToAssets(s.config)
+    usedAssetIds(s.config, true).forEach((id) => ids.add(id))
+  }
+  const { missing, assets, entries } = await packAssets(ids)
+  const bytes = await makeZip(entries, BACKUP_FILE, { format: BACKUP_FORMAT, version: 1, saves, assets })
+  return {
+    blob: new Blob([bytes], { type: 'application/zip' }),
+    fileName: 'odamiz-yedek-' + new Date().toISOString().slice(0, 10) + '.zip',
+    size: bytes.length,
+    count: saves.length,
     missing,
   }
 }
@@ -240,16 +366,19 @@ export function downloadBlob(blob, fileName) {
 }
 
 // ---------------------------------------------------------------- içe aktar
-async function configFromZip(bytes) {
+async function readZip(bytes) {
   const { strFromU8, unzip } = await import('three/examples/jsm/libs/fflate.module.js')
   const entries = await new Promise((resolve, reject) => {
     unzip(bytes, (err, out) => (err ? reject(err) : resolve(out)))
   })
-  const rootKey = Object.keys(entries).find((k) => k === 'config.json' || k.endsWith('/config.json'))
+  const find = (name) => Object.keys(entries).find((k) => k === name || k.endsWith('/' + name))
+  const backupKey = find(BACKUP_FILE)
+  const rootKey = backupKey || find('config.json')
   if (!rootKey) throw new Error('Zip içinde config.json yok. Bu bir Odamız düzeni mi?')
-  const prefix = rootKey.slice(0, -'config.json'.length)
+  const prefix = rootKey.slice(0, rootKey.lastIndexOf('/') + 1)
   const raw = JSON.parse(strFromU8(entries[rootKey]))
-  const cfg = normalizeConfig(raw)
+  const saves = backupKey && Array.isArray(raw.saves) ? raw.saves.filter((s) => s?.config) : null
+  const cfgs = saves ? saves.map((s) => normalizeConfig(s.config)) : [normalizeConfig(raw)]
 
   // zip'teki dosyaları yeniden depoya yaz; kimlik içerikten üretildiği için
   // düzendeki referansları yeni kimliğe çevirmek gerekebilir
@@ -278,14 +407,105 @@ async function configFromZip(bytes) {
       if (next) params.image = 'asset:' + next
     }
   }
-  cfg.items.forEach((i) => fix(i.params))
-  cfg.custom.forEach((c) => fix(c.params))
-  return cfg
+  cfgs.forEach((cfg) => {
+    cfg.items.forEach((i) => fix(i.params))
+    cfg.custom.forEach((c) => fix(c.params))
+  })
+  if (!saves) return cfgs[0]
+  return {
+    backup: cfgs.map((config, n) => ({
+      id: typeof saves[n].id === 'string' ? saves[n].id : null,
+      thumb: typeof saves[n].thumb === 'string' && saves[n].thumb.startsWith('data:image/') ? saves[n].thumb : null,
+      config,
+    })),
+  }
+}
+
+// Yedekten dön: aynı kayıt zaten varsa dokunma, farklıysa yanına ekle
+export function restoreBackup(entries) {
+  const list = readSaves()
+  let added = 0
+  entries.forEach((e, n) => {
+    const same = list.find((s) => s.id === e.id)
+    if (same && same.config.savedAt === e.config.savedAt) return
+    const id = e.id && !same ? e.id : 'save-' + Date.now().toString(36) + n
+    list.push({ id, thumb: e.thumb, config: e.config })
+    added++
+  })
+  writeSaves(list)
+  return added
+}
+
+// ------------------------------------------------------------- bağlantı
+// Varsayılanla aynı olan her şey atılır, kalanı sıkıştırılıp adrese yazılır.
+const LINK_KEY = 'd'
+function diff(base, value) {
+  if (base === null || typeof base !== 'object' || Array.isArray(base)) return JSON.stringify(base) === JSON.stringify(value) ? undefined : value
+  const out = {}
+  Object.keys(base).forEach((k) => {
+    const v = value ? diff(base[k], value[k]) : undefined
+    if (v !== undefined) out[k] = v
+  })
+  return Object.keys(out).length ? out : undefined
+}
+const defaults = new Map(DEFAULT_ITEMS.map((i) => [i.id, i]))
+
+export const canLink = (cfg) => usedAssetIds(cfg).size === 0 && !cfg.items.some((i) => i.params?.image)
+
+export async function configToLink(cfg) {
+  if (!canLink(cfg)) throw new Error('Bu düzende fotoğraf ya da 3B model var, bağlantıya sığmaz. Zip olarak paylaş.')
+  const small = {
+    v: CONFIG_VERSION,
+    n: cfg.name,
+    p: diff(DEFAULT_PLAN, cfg.plan),
+    s: diff(DEFAULT_SETTINGS, cfg.settings),
+    c: cfg.camera || undefined,
+    i: cfg.items.map((i) => {
+      const d = defaults.get(i.id)
+      if (d && fingerprint({ plan: 0, items: [d] }) === fingerprint({ plan: 0, items: [i] })) return i.id
+      const { zone, scale, rot, ...rest } = i
+      return { ...rest, ...(zone !== 'room' && { zone }), ...(scale !== 1 && { scale }), ...(rot && { rot }) }
+    }),
+  }
+  const { strToU8, deflateSync } = await import('three/examples/jsm/libs/fflate.module.js')
+  const bytes = deflateSync(strToU8(JSON.stringify(small)), { level: 9 })
+  let bin = ''
+  bytes.forEach((b) => (bin += String.fromCharCode(b)))
+  const code = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return window.location.origin + window.location.pathname + '#room&' + LINK_KEY + '=' + code
+}
+
+const LINK_MAX = 60000
+export const linkCode = (hash) => hash.match(new RegExp('[&?]' + LINK_KEY + '=([A-Za-z0-9_-]+)'))?.[1] || null
+
+export async function configFromLink(code) {
+  const bad = new Error('Bağlantı bozuk ya da yarım kopyalanmış.')
+  if (code.length > LINK_MAX) throw bad
+  let small
+  try {
+    const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/'))
+    const { strFromU8, inflateSync } = await import('three/examples/jsm/libs/fflate.module.js')
+    // sabit boy: küçücük bir bağlantı açılınca belleği dolduramasın
+    const out = inflateSync(Uint8Array.from(bin, (c) => c.charCodeAt(0)), { out: new Uint8Array(1 << 20) })
+    small = JSON.parse(strFromU8(out))
+  } catch (e) {
+    throw bad
+  }
+  if (!small || !Array.isArray(small.i)) throw bad
+  return normalizeConfig({
+    format: CONFIG_FORMAT,
+    version: small.v,
+    name: small.n,
+    plan: { ...normalizePlan(small.p), rev: DEFAULT_PLAN.rev },
+    settings: normalizeSettings({ ...DEFAULT_SETTINGS, ...small.s }),
+    camera: small.c,
+    items: small.i.map((i) => (typeof i === 'string' ? clone(defaults.get(i) || null) : { zone: 'room', scale: 1, rot: 0, ...i })).filter(Boolean),
+  })
 }
 
 async function configFromBytes(bytes) {
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b
-  if (isZip) return configFromZip(bytes)
+  if (isZip) return readZip(bytes)
   let raw
   try {
     raw = JSON.parse(new TextDecoder().decode(bytes))
@@ -307,7 +527,7 @@ export async function isConfigFile(file) {
       return false
     },
   })
-  return names.some((n) => n === 'config.json' || n.endsWith('/config.json'))
+  return names.some((n) => /(^|\/)(config|yedek)\.json$/.test(n))
 }
 
 export async function importConfigFile(file) {
@@ -332,6 +552,9 @@ const repoFiles = import.meta.glob('../configs/*.{zip,json}', {
 
 // .json düzenlerin görünen adı dosyanın içinden gelir (Türkçe karakterli olabilsin)
 const repoNames = import.meta.glob('../configs/*.json', { eager: true, import: 'name' })
+// aynı adlı .txt kısa açıklama, .jpg küçük resim (ikisi de isteğe bağlı)
+const repoNotes = import.meta.glob('../configs/*.txt', { eager: true, query: '?raw', import: 'default' })
+const repoThumbs = import.meta.glob('../configs/*.jpg', { eager: true, query: '?url', import: 'default' })
 
 export const repoConfigs = Object.entries(repoFiles)
   .map(([path, url]) => {
@@ -342,6 +565,8 @@ export const repoConfigs = Object.entries(repoFiles)
       file,
       url,
       name: repoNames[path] || stem.replace(/[-_]+/g, ' '),
+      about: (repoNotes['../configs/' + stem + '.txt'] || '').trim(),
+      thumb: repoThumbs['../configs/' + stem + '.jpg'] || null,
       isDefault: stem.toLowerCase() === 'varsayilan',
     }
   })

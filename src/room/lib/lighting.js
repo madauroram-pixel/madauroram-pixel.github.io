@@ -158,7 +158,7 @@ export function createLighting(scene, shell, plan) {
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
   const dustMat = new THREE.PointsMaterial({
     color: 0xfff2d8,
-    size: 0.018,
+    size: 0.011,
     map: T.glowSprite().map, // kameraya yakın toz kare görünmesin
     transparent: true,
     opacity: 0,
@@ -264,6 +264,7 @@ export function createLighting(scene, shell, plan) {
       spriteSize: cfg.glowSize ?? 0.45 + Math.sqrt(base) * 0.3,
       group,
       name: item.name || item.type,
+      windowless: item.zone === 'corridor' || item.zone === 'bath',
     }
     if (l.userData.kind === 'shadow' && l.castShadow) applyLightShadow(l)
     lamps.push(lamp)
@@ -330,7 +331,7 @@ export function createLighting(scene, shell, plan) {
     sun.position.set(roomCx, 0.6, roomCz).addScaledVector(sunDir, 18)
     const up = t > SUNRISE && t < SUNSET
     sun.color.copy(sunCol)
-    sun.intensity = up ? 3.1 * day : 0
+    sun.intensity = up ? 2.7 * day : 0
 
     const sunKey = t.toFixed(1) + ':' + (settings.sunHour ?? 15)
     if (sunKey !== lastSunKey) {
@@ -340,11 +341,11 @@ export function createLighting(scene, shell, plan) {
     }
 
     hemi.color.copy(sky)
-    hemi.intensity = 0.04 + day * 0.34
-    scene.environmentIntensity = 0.03 + day * 0.34
+    hemi.intensity = 0.05 + day * 0.3
+    scene.environmentIntensity = 0.04 + day * 0.22
 
     winLight.color.copy(sky).lerp(C('#ffffff'), 0.45)
-    winLight.intensity = up ? 0.4 + day * 4.2 : 0
+    winLight.intensity = up ? 0.4 + day * 2.7 : 0
 
     const night = day < 0.18
     if (night !== lastNight) {
@@ -367,7 +368,8 @@ export function createLighting(scene, shell, plan) {
         l.level += (target - l.level) * k
         animating = true
       } else l.level = target
-      const f = l.level * fade
+      // koridor ve banyoda pencere yok: orada lamba gündüz de yanar
+      const f = l.level * (l.windowless ? 1 : Math.max(fade, 0.22))
       l.light.intensity = f > 0.004 ? l.base * f : 0
       l.glow.forEach((m) => {
         if (!m) return
@@ -375,7 +377,8 @@ export function createLighting(scene, shell, plan) {
           m.opacity = f * m.userData.glowOpacity
           m.visible = f > 0.01
         } else {
-          m.emissiveIntensity = f * (m.userData.glowGain ?? 2.2)
+          // abajur gündüz de yanık görünsün
+          m.emissiveIntensity = Math.max(f, l.level * 0.45) * (m.userData.glowGain ?? 2.2)
         }
       })
       const op = glowOn && l.spriteSize > 0 ? f * 0.5 : 0
@@ -391,9 +394,9 @@ export function createLighting(scene, shell, plan) {
     // sunbeam only exists when the sun really is on the window side
     const inFront = Math.max(0, sunDir.dot(outward))
     const beamStrength = settings.dust && up ? inFront * day : 0
-    beamMat.opacity = beamStrength * 0.09
+    beamMat.opacity = beamStrength * 0.03
     beam.visible = beamMat.opacity > 0.003
-    dustMat.opacity = settings.dust ? 0.06 + beamStrength * 0.35 : 0
+    dustMat.opacity = settings.dust ? 0.04 + beamStrength * 0.22 : 0
     dust.visible = dustMat.opacity > 0.01
     if (dust.visible && dt) {
       const p = dustGeo.attributes.position

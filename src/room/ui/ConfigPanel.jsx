@@ -1,21 +1,29 @@
 // ---------------------------------------------------------------------------
-// Düzenler sekmesi: kaydet, yükle, dışa/içe aktar, repodaki hazır düzenler.
+// Düzenler sekmesi: ekrandaki düzen (kaydet, paylaş, karnesi), hazır düzenler,
+// kayıtlı düzenler, dosya ve yedek.
 // ---------------------------------------------------------------------------
 import { useRef, useState } from 'react'
 import {
   REPO_LIMIT_BYTES,
   REPO_WARN_BYTES,
+  canLink,
+  configToLink,
   deleteSave,
   downloadBlob,
+  exportAll,
   exportConfig,
-  importConfigFile,
+  freeName,
+  isAutoSave,
   listSaves,
   loadRepoConfig,
+  normalizeConfig,
   renameSave,
   repoConfigs,
   saveConfig,
 } from '../lib/configs'
 import { Switch } from './Panels'
+import ReportCard from './ReportCard'
+import nowThumb from '../data/simdiki-oda.jpg'
 
 const mb = (n) =>
   n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
@@ -28,22 +36,52 @@ const dateText = (iso) => {
   }
 }
 
+// Telefonda paylaşım menüsü; bilgisayarda panoya kopyala. Dönen: 'shared' | 'copied' | 'closed' | null
+async function shareLink(title, url) {
+  if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ title, url })
+      return 'shared'
+    } catch (e) {
+      if (e?.name === 'AbortError') return 'closed'
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    return 'copied'
+  } catch (e) {
+    return null
+  }
+}
+
 export default function ConfigPanel({
   takeSnapshot,
   takeThumb,
-  currentName,
+  source,
+  name: currentName,
+  dirty,
+  report,
+  issues,
+  onRoute,
+  onIssues,
   onApply,
+  onOpenFile,
+  onSaved,
   onReset,
   onScreenshot,
   notify,
 }) {
   const fileRef = useRef(null)
   const [saves, setSaves] = useState(listSaves)
-  const [name, setName] = useState(currentName || '')
-  const [activeId, setActiveId] = useState(null)
+  const [draft, setDraft] = useState(null) // null: adı ekrandaki düzenden al
   const [includeLibrary, setIncludeLibrary] = useState(false)
   const [busy, setBusy] = useState('')
+  const [link, setLink] = useState('')
   const refresh = () => setSaves(listSaves())
+
+  // Ekrandaki düzen hangi kayda ait? (kayıt silinmişse hiçbirine)
+  const active = source?.kind === 'save' ? saves.find((s) => s.id === source.id) : null
+  const name = draft ?? currentName
 
   const guard = async (label, fn) => {
     setBusy(label)
@@ -56,29 +94,35 @@ export default function ConfigPanel({
     }
   }
 
-  const save = (asNew) => {
-    const active = saves.find((s) => s.id === activeId)
-    const finalName = name.trim() || active?.config.name || 'Düzen ' + (saves.length + 1)
+  const save = (asNew) =>
     guard('kaydet', async () => {
-      const id = saveConfig(takeSnapshot(finalName), takeThumb(), asNew ? null : activeId)
-      setActiveId(id)
-      setName(finalName)
+      const wanted = name.trim() || 'Düzen ' + (saves.length + 1)
+      const over = !asNew && active
+      const finalName = over ? wanted : freeName(wanted)
+      const id = saveConfig(takeSnapshot(finalName), takeThumb(), over ? active.id : null)
+      onSaved(id, finalName)
+      setDraft(null)
       refresh()
       notify('"' + finalName + '" kaydedildi.')
     })
+
+  const apply = async (cfg, from) => {
+    await onApply(cfg, from)
+    setDraft(null)
+    setLink('')
+    refresh()
   }
 
-  const load = (entry) => {
-    onApply(entry.config)
-    setActiveId(entry.id)
-    setName(entry.config.name)
-    notify('"' + entry.config.name + '" yüklendi.')
+  const reset = () => {
+    onReset()
+    setDraft(null)
+    setLink('')
+    refresh()
   }
 
   const remove = (entry) => {
     if (!window.confirm('"' + entry.config.name + '" silinsin mi?')) return
     deleteSave(entry.id)
-    if (activeId === entry.id) setActiveId(null)
     refresh()
   }
 
@@ -86,7 +130,7 @@ export default function ConfigPanel({
     const next = window.prompt('Yeni isim', entry.config.name)
     if (!next?.trim()) return
     renameSave(entry.id, next.trim())
-    if (activeId === entry.id) setName(next.trim())
+    if (active?.id === entry.id && !dirty) onSaved(entry.id, next.trim())
     refresh()
   }
 
@@ -101,73 +145,151 @@ export default function ConfigPanel({
       notify(msg, r.missing.length > 0 || r.size > REPO_LIMIT_BYTES)
     })
 
+  const doBackup = () =>
+    guard('yedek', async () => {
+      const r = await exportAll()
+      downloadBlob(r.blob, r.fileName)
+      notify(r.count + ' düzen ' + r.fileName + ' dosyasına yedeklendi (' + mb(r.size) + ').')
+    })
+
+  const doShare = (config) =>
+    guard('paylaş', async () => {
+      const url = await configToLink(config)
+      const how = await shareLink('Odamız: ' + config.name, url)
+      setLink(how ? '' : url)
+      if (how === 'copied') notify('Bağlantı kopyalandı. Açan kişi "' + config.name + '" düzenini odanın içinde görür.')
+    })
+
+  const snap = () => takeSnapshot(name.trim() || 'Düzen')
+  const state = dirty
+    ? 'Kaydedilmemiş değişiklik var'
+    : active
+      ? 'Kayıtlı'
+      : source?.kind === 'repo'
+        ? 'Hazır düzen, değişiklik yok'
+        : source?.kind === 'default'
+          ? 'Ölçtüğünüz oda, değişiklik yok'
+          : 'Bu tarayıcıda kayıtlı değil'
+
+  const row = (s) => (
+    <div key={s.id} className={'rm-save' + (s.id === active?.id ? ' on' : '')}>
+      {s.thumb ? <img src={s.thumb} alt="" /> : <span className="rm-save-empty">🏠</span>}
+      <div className="rm-save-body">
+        <button className="rm-save-name" title="Yeniden adlandır" onClick={() => rename(s)}>
+          {s.config.name}
+        </button>
+        <span className="rm-save-date">{dateText(s.config.savedAt)}</span>
+        <div className="rm-row">
+          <button
+            className="rm-btn small"
+            disabled={!!busy}
+            onClick={() => guard('yükle', () => apply(normalizeConfig(s.config), { kind: 'save', id: s.id }))}
+          >
+            Yükle
+          </button>
+          <button className="rm-btn small" disabled={!!busy} onClick={() => doExport(s.config)}>
+            Zip
+          </button>
+          <button className="rm-x" aria-label={s.config.name + ' kaydını sil'} onClick={() => remove(s)}>
+            ✕
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+  const mine = saves.filter((s) => !isAutoSave(s))
+  const autos = saves.filter(isAutoSave)
+
   return (
     <div className="rm-stack">
+      <div className="rm-card rm-current">
+        <input
+          className="rm-name"
+          value={name}
+          aria-label="Düzenin adı"
+          placeholder="Düzenin adı, örnek: Masa pencerede"
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <p className={'rm-foot' + (dirty ? ' dirty' : '')}>
+          {dirty ? '● ' : ''}
+          {state}
+        </p>
+        <div className="rm-row">
+          <button className="rm-btn primary wide" disabled={!!busy || (!!active && !dirty && name === currentName)} onClick={() => save(false)}>
+            {active ? 'Üzerine kaydet' : 'Kaydet'}
+          </button>
+          {active && (
+            <button className="rm-btn wide" disabled={!!busy} onClick={() => save(true)}>
+              Yeni kaydet
+            </button>
+          )}
+          <button
+            className="rm-btn wide"
+            disabled={!!busy || !canLink(takeSnapshot(''))}
+            title="Fotoğraf ya da 3B model yoksa düzen bağlantının içine sığar"
+            onClick={() => doShare(snap())}
+          >
+            Bağlantı
+          </button>
+        </div>
+        {link && <input className="rm-input" readOnly value={link} aria-label="Bağlantı" onFocus={(e) => e.target.select()} />}
+      </div>
+
+      <ReportCard report={report} issues={issues} onShow={onRoute} onIssues={onIssues} />
+
       <h4>Hazır düzenler</h4>
-      <div className="rm-item static">
-        <span className="rm-item-ico">🏠</span>
-        <span className="rm-item-name">Odanın şu anki hali</span>
-        <button
-          className="rm-btn small"
-          onClick={() => {
-            setActiveId(null)
-            setName('')
-            onReset()
-            notify('Odanın şu anki haline dönüldü.')
-          }}
-        >
+      <div className={'rm-design' + (source?.kind === 'default' ? ' on' : '')}>
+        <img src={nowThumb} alt="" loading="lazy" />
+        <div className="rm-design-body">
+          <b>Odanın şu anki hali</b>
+          <span>Ölçtüğünüz oda, bugünkü eşyalarıyla.</span>
+        </div>
+        <button className="rm-btn small" disabled={!!busy} onClick={reset}>
           Yükle
         </button>
       </div>
       {repoConfigs.map((c) => (
-        <div key={c.id} className="rm-item static">
-          <span className="rm-item-ico">{c.isDefault ? '⭐' : '🛏️'}</span>
-          <span className="rm-item-name">{c.name}</span>
+        <div key={c.id} className={'rm-design' + (source?.kind === 'repo' && source.id === c.id ? ' on' : '')}>
+          {c.thumb && <img src={c.thumb} alt="" loading="lazy" />}
+          <div className="rm-design-body">
+            <b>
+              {c.isDefault ? '⭐ ' : ''}
+              {c.name}
+            </b>
+            {c.about && <span>{c.about}</span>}
+          </div>
           <button
             className="rm-btn small"
             disabled={!!busy}
-            onClick={() =>
-              guard('yükle', async () => {
-                const cfg = await loadRepoConfig(c)
-                onApply(cfg)
-                setActiveId(null)
-                setName(cfg.name)
-                notify('"' + cfg.name + '" yüklendi.')
-              })
-            }
+            onClick={() => guard('yükle', async () => apply(await loadRepoConfig(c), { kind: 'repo', id: c.id }))}
           >
             Yükle
           </button>
         </div>
       ))}
 
-      <h4>Şu anki düzen</h4>
-      <input
-        className="rm-input"
-        value={name}
-        placeholder="Düzenin adı, örnek: Masa pencerede"
-        onChange={(e) => setName(e.target.value)}
-      />
-      <div className="rm-row">
-        <button className="rm-btn primary wide" onClick={() => save(false)}>
-          {activeId ? 'Üzerine kaydet' : 'Kaydet'}
-        </button>
-        {activeId && (
-          <button className="rm-btn wide" onClick={() => save(true)}>
-            Yeni olarak kaydet
-          </button>
-        )}
-      </div>
+      <h4>Kayıtlı düzenlerim</h4>
+      {mine.length === 0 && <p className="rm-note small">Henüz kayıt yok. Kayıtlar yalnızca bu tarayıcıda durur.</p>}
+      {mine.map(row)}
+      {autos.length > 0 && (
+        <>
+          <p className="rm-note small">Kaydetmeden başka düzene geçtiğinde eskisi burada bekler (son 3).</p>
+          {autos.map(row)}
+        </>
+      )}
 
       <h4>Dosya</h4>
       <div className="rm-row">
-        <button className="rm-btn wide" disabled={!!busy} onClick={() => doExport(takeSnapshot(name.trim() || 'duzen'))}>
-          {busy === 'dışa aktar' ? 'Hazırlanıyor...' : 'Dışa aktar (.zip)'}
+        <button className="rm-btn wide" disabled={!!busy} onClick={() => doExport(snap())}>
+          {busy === 'dışa aktar' ? 'Hazırlanıyor...' : 'Bu düzeni indir (.zip)'}
         </button>
         <button className="rm-btn wide" disabled={!!busy} onClick={() => fileRef.current?.click()}>
-          {busy === 'içe aktar' ? 'Okunuyor...' : 'İçe aktar'}
+          {busy === 'içe aktar' ? 'Okunuyor...' : 'Dosyadan aç'}
         </button>
       </div>
+      <button className="rm-btn wide" disabled={!!busy || saves.length === 0} onClick={doBackup}>
+        Bütün kayıtlarımı yedekle
+      </button>
       <input
         ref={fileRef}
         data-testid="config-input"
@@ -179,11 +301,9 @@ export default function ConfigPanel({
           e.target.value = ''
           if (!f) return
           guard('içe aktar', async () => {
-            const cfg = await importConfigFile(f)
-            onApply(cfg)
-            setActiveId(null)
-            setName(cfg.name)
-            notify('"' + cfg.name + '" içe aktarıldı.')
+            await onOpenFile(f)
+            setDraft(null)
+            refresh()
           })
         }}
       />
@@ -193,52 +313,11 @@ export default function ConfigPanel({
         onChange={setIncludeLibrary}
       />
       <p className="rm-note small">
-        Zip her şeyi içerir: ölçüler, eşyalar, ışıklar, görsel ayarlar, kamera açısı,
-        kullanılan modeller ve fotoğraflar. Repoya eklemek için dosyayı{' '}
-        <code>src/room/configs/</code> klasörüne koy; adı <code>varsayilan.zip</code> olursa
-        ilk açılışta o yüklenir.
+        Zip her şeyi içerir: ölçüler, eşyalar, ışıklar, kamera açısı, modeller ve fotoğraflar. Repoya eklemek için{' '}
+        <code>src/room/configs/</code> klasörüne koy; adı <code>varsayilan.zip</code> olursa ilk açılışta o yüklenir.
       </p>
-
-      <h4>Kayıtlı düzenlerim</h4>
-      {saves.length === 0 && <p className="rm-note small">Henüz kayıt yok.</p>}
-      {saves.map((s) => (
-        <div key={s.id} className={'rm-save' + (s.id === activeId ? ' on' : '')}>
-          {s.thumb ? <img src={s.thumb} alt="" /> : <span className="rm-save-empty">🏠</span>}
-          <div className="rm-save-body">
-            <button className="rm-save-name" title="Yeniden adlandır" onClick={() => rename(s)}>
-              {s.config.name}
-            </button>
-            <span className="rm-save-date">{dateText(s.config.savedAt)}</span>
-            <div className="rm-row">
-              <button className="rm-btn small" onClick={() => load(s)}>
-                Yükle
-              </button>
-              <button className="rm-btn small" disabled={!!busy} onClick={() => doExport(s.config)}>
-                Zip
-              </button>
-              <button className="rm-x" onClick={() => remove(s)}>
-                ✕
-              </button>
-            </div>
-          </div>
-        </div>
-      ))}
-
-      <h4>Diğer</h4>
       <button className="rm-btn wide" onClick={onScreenshot}>
         Ekran görüntüsü al
-      </button>
-      <button
-        className="rm-btn danger wide"
-        onClick={() => {
-          if (window.confirm('Oda fotoğraflardaki ilk haline dönsün mü? Kayıtlı düzenler silinmez.')) {
-            setActiveId(null)
-            setName('')
-            onReset()
-          }
-        }}
-      >
-        Başlangıç haline döndür
       </button>
     </div>
   )

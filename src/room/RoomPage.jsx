@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // ODAMIZ - 3B oda sayfası.
-// Fotoğraflardan çıkarılmış bir kat planı; ölçüler, eşyalar ve ışıklar sayfa
+// Metreyle alınmış ölçülerle kurulu kat planı; ölçüler, eşyalar ve ışıklar sayfa
 // içinden değiştirilebiliyor. Düzenler kaydedilip dosya olarak taşınabiliyor.
 // ---------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,27 +8,36 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { RoomEngine } from './lib/engine'
 import { ASSETS } from './lib/assets'
 import {
+  autoBackup,
+  configFromLink,
   isConfigFile,
   importConfigFile,
+  linkCode,
   loadRepoConfig,
   missingAssets,
   normalizePlan,
   repoConfigs,
+  restoreBackup,
   snapshot,
 } from './lib/configs'
+import { conflictText } from './lib/fit'
 import { importModelFiles } from './lib/modelLoader'
 import {
+  REAL_ROOM,
   clearLayout,
   defaultLayout,
   hasAutosave,
+  isDirty,
   loadLayout,
   newId,
   reflowItems,
   saveLayout,
+  sourceOf,
 } from './lib/store'
-import { ItemsPanel, LightsPanel, LookPanel, MeasuresPanel, Segmented } from './ui/Panels'
+import { ItemsPanel, LightsPanel, LookPanel, MeasuresPanel, Segmented, turn } from './ui/Panels'
 import AssetStudio from './ui/AssetStudio'
 import ConfigPanel from './ui/ConfigPanel'
+import EditBar from './ui/EditBar'
 import './room.css'
 
 const TABS = [
@@ -55,6 +64,8 @@ const fmtClock = (t) => {
 }
 
 const round3 = (v) => Math.round(v * 1000) / 1000
+const CEILING_LAMPS = ['domeLight', 'pendantLamp', 'stemLamp', 'pendantGlobe', 'rattanPendant', 'hangingPlant']
+const UNDO_LIMIT = 60
 
 export default function RoomPage({ onOpenMonths }) {
   const canvasRef = useRef(null)
@@ -69,17 +80,81 @@ export default function RoomPage({ onOpenMonths }) {
   const [toast, setToast] = useState(null)
   const [importing, setImporting] = useState(false)
   const [dropping, setDropping] = useState(false)
+  const [info, setInfo] = useState(null) // seçili eşyanın yeri, boşlukları, sorunları
+  const [issues, setIssues] = useState([])
+  const [report, setReport] = useState(null)
+  const [undoable, setUndoable] = useState(false)
+  // Kilit: düzenleme açılmadan hiçbir eşya yerinden oynamaz
+  const [editing, setEditing] = useState(false)
+  const [step, setStep] = useState(0.01)
+  const editFrom = useRef(null) // düzenlemeye başlarkenki yerleşim
+  // boyutu / yönü değişen eşya, sahnede yenilendikten sonra duvara göre yerleşir
+  const pendingFit = useRef(null)
+  const history = useRef({ list: [], at: 0 })
 
   const { plan, items, settings, custom } = layout
+  const latest = useRef(layout)
+  latest.current = layout
 
-  const notify = useCallback((text, bad = false) => {
-    setToast({ text, bad })
+  // action: { label, run } verilirse bildirimde düğme çıkar
+  const notify = useCallback((text, bad = false, action = null) => {
+    setToast({ text, bad, action })
     clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), bad ? 9000 : 5000)
+    toastTimer.current = setTimeout(() => setToast(null), bad || action ? 9000 : 5000)
+  }, [])
+
+  const startEdit = useCallback(() => {
+    editFrom.current = latest.current
+    setEditing(true)
+    setToast(null)
+  }, [])
+  const endEdit = useCallback(() => {
+    editFrom.current = null
+    setEditing(false)
   }, [])
 
   // ------------------------------------------------------------ güncelleme
-  const patch = useCallback((fn) => setLayout((l) => fn(l)), [])
+  // Kaydırıcı sürüklenirken her ara değer değil, yarım saniyelik adımlar hatırlanır
+  const remember = useCallback((l) => {
+    const h = history.current
+    const now = performance.now()
+    if (h.list[h.list.length - 1] !== l && now - h.at > 500) {
+      h.list.push(l)
+      if (h.list.length > UNDO_LIMIT) h.list.shift()
+      setUndoable(true)
+    }
+    h.at = now
+  }, [])
+  const patch = useCallback(
+    (fn) =>
+      setLayout((l) => {
+        const next = fn(l)
+        if (next.items !== l.items || next.plan !== l.plan) remember(l)
+        return next
+      }),
+    [remember]
+  )
+  const undo = useCallback(() => {
+    const h = history.current
+    const prev = h.list.pop()
+    if (!prev) return
+    h.at = 0
+    setUndoable(h.list.length > 0)
+    setLayout((l) => {
+      // aynı düzenin içinde geri alırken kaydın kimliği kalır; başka düzene dönülüyorsa o da döner
+      const same = l.source?.seq === prev.source?.seq
+      return { ...l, name: same ? l.name : prev.name, plan: prev.plan, items: prev.items, source: same ? l.source : prev.source }
+    })
+  }, [])
+  // Düzenlemeye başlamadan önceki hale dön (bu da geri alınabilir)
+  const cancelEdit = useCallback(() => {
+    const from = editFrom.current
+    if (from) {
+      history.current.at = 0
+      patch((l) => ({ ...l, plan: from.plan, items: from.items }))
+    }
+    endEdit()
+  }, [endEdit, patch])
   const patchPlan = useCallback(
     (p) =>
       patch((l) => {
@@ -99,6 +174,49 @@ export default function RoomPage({ onOpenMonths }) {
         items: l.items.map((i) => (i.id === id ? { ...i, ...p } : i)),
       })),
     [patch]
+  )
+  // Taşınınca üstünde duranlar da gelir
+  const moveItem = useCallback(
+    (id, pos) => {
+      const riders = engineRef.current?.riders(id) || []
+      patch((l) => {
+        const from = l.items.find((i) => i.id === id)?.pos
+        if (!from) return l
+        return {
+          ...l,
+          items: l.items.map((i) => {
+            if (i.id === id) return { ...i, pos }
+            if (!riders.includes(i.id)) return i
+            return { ...i, pos: i.pos.map((v, k) => round3(v + pos[k] - from[k])) }
+          }),
+        }
+      })
+    },
+    [patch]
+  )
+  // Boyut, dönüş, ölçek: dayandığı duvara dayalı kalarak değişir
+  const beginFit = useCallback((id) => {
+    const e = engineRef.current
+    pendingFit.current = {
+      id,
+      before: e?.anchor(id) || null,
+      host: e?.items.find((i) => i.id === id),
+      riders: e?.riders(id) || [],
+    }
+  }, [])
+  const reshapeItem = useCallback(
+    (id, p) => {
+      beginFit(id)
+      updateItem(id, p)
+    },
+    [beginFit, updateItem]
+  )
+  const rotateItem = useCallback(
+    (id, by) => {
+      beginFit(id)
+      patch((l) => ({ ...l, items: l.items.map((i) => (i.id === id ? { ...i, rot: turn(i.rot, by) } : i)) }))
+    },
+    [beginFit, patch]
   )
   const removeItem = useCallback(
     (id) => {
@@ -133,7 +251,7 @@ export default function RoomPage({ onOpenMonths }) {
       const def = ASSETS[type]
       const [x, z] = targetSpot()
       const wallish = type === 'framedArt' || type === 'photoPanel'
-      const ceiling = ['domeLight', 'pendantLamp', 'stemLamp', 'pendantGlobe', 'rattanPendant', 'hangingPlant'].includes(type)
+      const ceiling = CEILING_LAMPS.includes(type)
       const id = newId(type)
       const item = {
         id,
@@ -148,31 +266,57 @@ export default function RoomPage({ onOpenMonths }) {
       if (def?.light) {
         item.light = { color: '#ffd9a0', intensity: 8, distance: 7, on: true, glowOnly: !!def.glowOnly }
       }
+      pendingFit.current = { id, before: null, fresh: true }
       patch((l) => ({ ...l, items: [...l.items, item] }))
       setSelectedId(id)
       setTab('items')
       setDrawer(true)
+      if (!editFrom.current) startEdit()
     },
-    [patch, plan.ceilH, targetSpot]
+    [patch, plan.ceilH, startEdit, targetSpot]
   )
 
   // ------------------------------------------------------------- düzenler
   const pendingPrepare = useRef(false)
+  // Ekrandaki yerleşim kaydedilmemişse, üstüne yenisi gelmeden yedeğini al
+  const keepUnsaved = useCallback(() => {
+    const l = latest.current
+    if (!isDirty(l)) return false
+    try {
+      const title = 'Otomatik yedek: ' + (l.name || l.source?.name || 'Düzen')
+      autoBackup(snapshot(l, title, engineRef.current?.getCamera()), engineRef.current?.screenshot(240))
+      return true
+    } catch (e) {
+      notify(e.message, true)
+      return false
+    }
+  }, [notify])
+  // from: { kind: 'repo' | 'save' | 'file' | 'link', id }
   const applyConfig = useCallback(
-    async (cfg) => {
+    async (cfg, from = {}) => {
+      const kept = keepUnsaved()
       setSelectedId(null)
+      endEdit()
       // yeni malzemeler arka planda derlensin, ilk karede sayfa donmasın
       pendingPrepare.current = true
       if (engineRef.current) engineRef.current.prepared = false
       setReady(false)
-      setLayout({
-        version: 1,
-        name: cfg.name,
-        plan: cfg.plan,
-        items: cfg.items,
-        settings: cfg.settings,
-        custom: cfg.custom,
+      setLayout((l) => {
+        history.current.at = 0
+        remember(l)
+        return {
+          version: 1,
+          name: cfg.name,
+          plan: cfg.plan,
+          items: cfg.items,
+          settings: cfg.settings,
+          custom: cfg.custom,
+          source: sourceOf(from.kind || 'file', from.id || null, cfg.name, cfg),
+        }
       })
+      if (!cfg.migrated) {
+        notify('"' + cfg.name + '" yüklendi.' + (kept ? ' Önceki yerleşimin yedeği Kayıtlı düzenlerim altında.' : ''), false, { label: 'Geri al', run: undo })
+      } else notify('"' + cfg.name + '" ölçmeden önce yapılmıştı; duvarlar gerçek ölçülere, eşyalar en yakın duvarlarına taşındı.')
       if (cfg.camera) {
         requestAnimationFrame(() => engineRef.current?.setCamera(cfg.camera))
       }
@@ -184,13 +328,42 @@ export default function RoomPage({ onOpenMonths }) {
         )
       }
     },
-    [notify]
+    [endEdit, keepUnsaved, notify, remember, undo]
+  )
+  const resetRoom = useCallback(() => {
+    const kept = keepUnsaved()
+    clearLayout()
+    setSelectedId(null)
+    endEdit()
+    setLayout((l) => {
+      history.current.at = 0
+      remember(l)
+      return defaultLayout()
+    })
+    notify('Odanın şu anki haline dönüldü.' + (kept ? ' Önceki yerleşimin yedeği Kayıtlı düzenlerim altında.' : ''), false, { label: 'Geri al', run: undo })
+  }, [endEdit, keepUnsaved, notify, remember, undo])
+
+  // Dosya: tek düzen ya da bütün düzenlerin yedeği. Dönen: eklenen kayıt sayısı ya da null
+  const openFile = useCallback(
+    async (file) => {
+      const got = await importConfigFile(file)
+      if (got.backup) {
+        const n = restoreBackup(got.backup)
+        notify(n ? 'Yedekten ' + n + ' düzen eklendi. Kayıtlı düzenlerim altında.' : 'Yedekteki düzenlerin hepsi zaten burada.')
+        return n
+      }
+      await applyConfig(got, { kind: 'file' })
+      return null
+    },
+    [applyConfig, notify]
   )
 
   const takeSnapshot = useCallback(
     (name) => snapshot(layout, name, engineRef.current?.getCamera()),
     [layout]
   )
+  // Kaydedildi: yerleşimin adı ve parmak izi artık bu kaydınki
+  const markSaved = useCallback((id, name) => setLayout((l) => ({ ...l, name, source: { ...sourceOf('save', id, name, l), seq: l.source?.seq } })), [])
   const takeThumb = useCallback(() => engineRef.current?.screenshot(240) || null, [])
 
   // ------------------------------------------------------------ model yükle
@@ -228,6 +401,7 @@ export default function RoomPage({ onOpenMonths }) {
         })
         const first = added[0]
         setSelectedId(first.item.id)
+        if (!editFrom.current) startEdit()
         setTab('items')
         setDrawer(true)
         const s = first.info.size
@@ -249,7 +423,7 @@ export default function RoomPage({ onOpenMonths }) {
         setImporting(false)
       }
     },
-    [notify, patch, targetSpot]
+    [notify, patch, startEdit, targetSpot]
   )
 
   const handleDrop = useCallback(
@@ -260,9 +434,7 @@ export default function RoomPage({ onOpenMonths }) {
       if (!files.length) return
       try {
         if (files.length === 1 && (await isConfigFile(files[0]))) {
-          const cfg = await importConfigFile(files[0])
-          await applyConfig(cfg)
-          notify('"' + cfg.name + '" içe aktarıldı.')
+          await openFile(files[0])
           return
         }
       } catch (e) {
@@ -271,15 +443,18 @@ export default function RoomPage({ onOpenMonths }) {
       }
       importModels(files)
     },
-    [applyConfig, importModels, notify]
+    [importModels, notify, openFile]
   )
 
   // ------------------------------------------------------------------ motor
   useEffect(() => {
     const engine = new RoomEngine(canvasRef.current, {
       onSelect: (id) => setSelectedId(id),
-      onMoved: (id, pos) => updateItem(id, { pos }),
+      onMoved: moveItem,
+      onRotate: rotateItem,
+      onInfo: setInfo,
       onLockChange: setLocked,
+      onLocked: () => notify('Eşyalar kilitli, yerlerinden oynamaz.', false, { label: 'Düzenlemeyi aç', run: startEdit }),
     })
     engineRef.current = engine
     const ro = new ResizeObserver(() => engine.resize())
@@ -309,8 +484,58 @@ export default function RoomPage({ onOpenMonths }) {
     else clock.timer = setTimeout(run, wait)
   }, [plan])
   useEffect(() => {
-    engineRef.current?.setItems(items)
-  }, [items])
+    const e = engineRef.current
+    if (!e) return
+    e.setItems(items)
+    const fit = pendingFit.current
+    if (!fit) return
+    pendingFit.current = null
+    const it = items.find((i) => i.id === fit.id)
+    if (!it) return
+    const spot = fit.fresh && !CEILING_LAMPS.includes(it.type) ? e.freeSpot(fit.id) : null
+    if (fit.fresh && !spot && e.info(fit.id)?.conflicts.length) {
+      notify('Bu boyda boş yer kalmadı. Çakışan eşyaları gizle ya da ölçüsünü küçült.', true)
+    }
+    const pos = spot?.pos || e.settle(fit.id, fit.before) || it.pos
+    const rot = spot?.rot ?? it.rot
+    const zone = fit.fresh ? e.zoneOf(fit.id) : it.zone
+    // üstündekiler: eşyayla birlikte dönsün, yüksekliği değişirse alçalıp yükselsin
+    const riders = new Map()
+    if (fit.riders?.length && fit.host) {
+      const a = (((it.rot || 0) - (fit.host.rot || 0)) * Math.PI) / 180
+      const lift = e.footprint(fit.id).y1 - fit.before.f.y1
+      fit.riders.forEach((rid) => {
+        const r = items.find((i) => i.id === rid)
+        const dx = r.pos[0] - fit.host.pos[0]
+        const dz = r.pos[2] - fit.host.pos[2]
+        riders.set(rid, {
+          rot: turn(r.rot, (it.rot || 0) - (fit.host.rot || 0)),
+          pos: [
+            round3(pos[0] + dx * Math.cos(a) + dz * Math.sin(a)),
+            round3(r.pos[1] + lift),
+            round3(pos[2] - dx * Math.sin(a) + dz * Math.cos(a)),
+          ],
+        })
+      })
+    }
+    if (pos === it.pos && rot === it.rot && zone === it.zone && !riders.size) return
+    setLayout((l) => ({
+      ...l,
+      items: l.items.map((i) => {
+        if (i.id === fit.id) return { ...i, pos, rot, zone }
+        return riders.has(i.id) ? { ...i, ...riders.get(i.id) } : i
+      }),
+    }))
+  }, [items, notify])
+  // Yerleşim değişince sığmayanları ve geçişleri yeniden hesapla
+  useEffect(() => {
+    engineRef.current?.showRoute(null)
+    const t = setTimeout(() => {
+      setIssues(engineRef.current?.audit() || [])
+      setReport(engineRef.current?.report() || null)
+    }, 450)
+    return () => clearTimeout(t)
+  }, [items, plan, ready])
   useEffect(() => {
     engineRef.current?.setSettings(settings)
   }, [settings])
@@ -331,6 +556,9 @@ export default function RoomPage({ onOpenMonths }) {
     if (e && e.selectedId !== selectedId) e.select(selectedId)
   }, [selectedId])
   useEffect(() => {
+    engineRef.current?.setEditing(editing)
+  }, [editing])
+  useEffect(() => {
     saveLayout(layout)
   }, [layout])
   // plan, eşyalar ve ayarlar motora girdikten sonra sahneyi hazırla
@@ -342,16 +570,35 @@ export default function RoomPage({ onOpenMonths }) {
   }, [])
 
   // İlk açılış: kayıt yoksa repodaki varsayılan düzeni yükle
+  // Adreste paylaşılan bir düzen varsa o açılır.
   const autoLoaded = useRef(hasAutosave())
   useEffect(() => {
-    if (autoLoaded.current) return
+    const openLink = () => {
+      const code = linkCode(window.location.hash)
+      if (!code) return false
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#room')
+      configFromLink(code)
+        .then((cfg) => applyConfig(cfg, { kind: 'link' }))
+        .catch((e) => notify(e.message, true))
+      return true
+    }
+    window.addEventListener('hashchange', openLink)
+    const off = () => window.removeEventListener('hashchange', openLink)
+    if (openLink()) {
+      autoLoaded.current = true
+      return off
+    }
+    if (autoLoaded.current) return off
     autoLoaded.current = true
     const def = repoConfigs.find((c) => c.isDefault)
-    if (def) loadRepoConfig(def).then(applyConfig).catch((e) => notify(e.message, true))
+    if (def) loadRepoConfig(def).then((cfg) => applyConfig(cfg, { kind: 'repo', id: def.id })).catch((e) => notify(e.message, true))
+    return off
   }, [applyConfig, notify])
 
   // ------------------------------------------------------------------- UI
   const walk = settings.view === 'walk'
+  const dirty = useMemo(() => isDirty(layout), [layout])
+  const editChanged = !!editFrom.current && (editFrom.current.items !== items || editFrom.current.plan !== plan)
   const selected = items.find((i) => i.id === selectedId)
   const lampsOn = useMemo(() => items.some((i) => i.light && i.light.on !== false), [items])
 
@@ -369,6 +616,31 @@ export default function RoomPage({ onOpenMonths }) {
     a.download = 'odamiz.jpg'
     a.click()
   }
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return
+      const tag = e.target?.tagName
+      if (tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'range')) return
+      e.preventDefault()
+      undo()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undo])
+
+  // E: düzenlemeyi aç / kapat, Esc: önce paneli, sonra düzenlemeyi kapat
+  useEffect(() => {
+    if (walk) return
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key.toLowerCase() === 'e') editing ? endEdit() : startEdit()
+      else if (e.key === 'Escape' && editing && !drawer) endEdit()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [drawer, editing, endEdit, startEdit, walk])
 
   const joystick = useRef(null)
   const onStick = (ev) => {
@@ -403,7 +675,7 @@ export default function RoomPage({ onOpenMonths }) {
 
   return (
     <div
-      className={'room-page' + (drawer ? ' drawer-open' : '')}
+      className={'room-page' + (drawer ? ' drawer-open' : '') + (editing && !walk ? ' editing' : '')}
       onDragOver={(e) => {
         if (![...(e.dataTransfer?.types || [])].includes('Files')) return
         e.preventDefault()
@@ -430,7 +702,22 @@ export default function RoomPage({ onOpenMonths }) {
       </AnimatePresence>
 
       {dropping && <div className="room-drop">Model ya da düzen dosyasını bırak</div>}
-      {toast && <div className={'room-toast' + (toast.bad ? ' bad' : '')}>{toast.text}</div>}
+      {toast && (
+        <div className={'room-toast' + (toast.bad ? ' bad' : '')} role="status">
+          <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                setToast(null)
+                toast.action.run()
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ------------------------------------------------------ üst başlık */}
       <div className="room-head">
@@ -447,17 +734,45 @@ export default function RoomPage({ onOpenMonths }) {
               ✨
             </button>
           )}
+          {undoable && !walk && !editing && drawer && (
+            <button className="rm-chip" onClick={undo} title="Geri al (Ctrl+Z)" aria-label="Geri al">
+              ↶
+            </button>
+          )}
+          {!walk && (
+            <button
+              className={'rm-chip' + (settings.dims !== false ? ' on' : '')}
+              onClick={() => patchSettings({ dims: settings.dims === false })}
+              title="Ölçü çizgilerini ve kolon etiketlerini göster / gizle"
+            >
+              📐<span className="rm-chip-text"> Ölçüler</span>
+            </button>
+          )}
           <button
             className={'rm-chip' + (walk ? ' on' : '')}
-            onClick={() => patchSettings({ view: walk ? 'orbit' : 'walk' })}
+            onClick={() => {
+              endEdit()
+              patchSettings({ view: walk ? 'orbit' : 'walk' })
+            }}
+            title="Odanın içinde yürü"
           >
-            {walk ? '🚶 Geziyorsun' : '🚶 İçinde gez'}
+            🚶<span className="rm-chip-text">{walk ? ' Geziyorsun' : ' İçinde gez'}</span>
           </button>
           <button className="rm-chip shot" onClick={screenshot} title="Ekran görüntüsü">
             📷
           </button>
-          <button className="rm-chip solid" onClick={() => setDrawer((d) => !d)}>
-            {drawer ? 'Kapat' : '⚙ Düzenle'}
+          {!walk && (
+            <button
+              className={'rm-chip edit' + (editing ? ' on' : '')}
+              onClick={editing ? endEdit : startEdit}
+              title={editing ? 'Düzenlemeyi bitir, eşyaları kilitle (E)' : 'Eşyaları taşımak için aç (E)'}
+              aria-pressed={editing}
+            >
+              {editing ? '✓ Bitti' : '✏️ Düzenle'}
+            </button>
+          )}
+          <button className="rm-chip solid" onClick={() => setDrawer((d) => !d)} title="Eşyalar, ölçüler, ışıklar, düzenler">
+            {drawer ? 'Kapat' : '☰ Menü'}
           </button>
         </div>
       </div>
@@ -468,21 +783,41 @@ export default function RoomPage({ onOpenMonths }) {
           <div className="room-dock-row">
             <Segmented value="" options={VIEWS} onChange={(v) => engineRef.current?.focus(v)} />
           </div>
-          <div className="room-dock-row time">
-            <span className="room-clock">{fmtClock(settings.timeOfDay)}</span>
-            <input
-              className="room-time"
-              type="range"
-              min={0}
-              max={24}
-              step={0.1}
-              value={settings.timeOfDay}
-              onChange={(e) => patchSettings({ timeOfDay: parseFloat(e.target.value) })}
+          {editing ? (
+            <EditBar
+              item={selected}
+              info={info}
+              step={step}
+              changed={editChanged}
+              undoable={undoable}
+              onStep={setStep}
+              onNudge={(x, y) => engineRef.current?.nudge(x, y, step)}
+              onRotate={() => rotateItem(selected.id, 90)}
+              onDetails={() => {
+                setDrawer(true)
+                setTab('items')
+              }}
+              onUndo={undo}
+              onCancel={cancelEdit}
+              onDone={endEdit}
             />
-            <button className={'rm-chip' + (lampsOn ? ' on' : '')} onClick={toggleAllLamps}>
-              {lampsOn ? '💡 Işıklar açık' : '🌑 Işıklar kapalı'}
-            </button>
-          </div>
+          ) : (
+            <div className="room-dock-row time">
+              <span className="room-clock">{fmtClock(settings.timeOfDay)}</span>
+              <input
+                className="room-time"
+                type="range"
+                min={0}
+                max={24}
+                step={0.1}
+                value={settings.timeOfDay}
+                onChange={(e) => patchSettings({ timeOfDay: parseFloat(e.target.value) })}
+              />
+              <button className={'rm-chip' + (lampsOn ? ' on' : '')} onClick={toggleAllLamps}>
+                {lampsOn ? '💡 Işıklar açık' : '🌑 Işıklar kapalı'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -520,7 +855,7 @@ export default function RoomPage({ onOpenMonths }) {
             transition={{ type: 'spring', damping: 26, stiffness: 260 }}
           >
             <div className="room-drawer-head">
-              <span className="room-drawer-title">⚙ Düzenleme</span>
+              <span className="room-drawer-title">Odamız menüsü</span>
               <button
                 type="button"
                 className="room-drawer-close"
@@ -540,12 +875,19 @@ export default function RoomPage({ onOpenMonths }) {
               ))}
             </div>
             <div className="room-drawer-body">
-              {tab === 'plan' && <MeasuresPanel plan={plan} patchPlan={patchPlan} />}
+              {tab === 'plan' && <MeasuresPanel plan={plan} patchPlan={patchPlan} editing={editing} onEdit={startEdit} onDone={endEdit} />}
               {tab === 'items' && (
                 <ItemsPanel
                   items={items}
                   custom={custom}
+                  editing={editing}
+                  onEdit={startEdit}
+                  onDone={endEdit}
                   selectedId={selectedId}
+                  info={info}
+                  issues={issues}
+                  onReshape={reshapeItem}
+                  onMove={moveItem}
                   onSelect={(id) => {
                     setSelectedId(id)
                     if (id) engineRef.current?.focusItem(id)
@@ -592,15 +934,19 @@ export default function RoomPage({ onOpenMonths }) {
                 <ConfigPanel
                   takeSnapshot={takeSnapshot}
                   takeThumb={takeThumb}
-                  currentName={layout.name}
+                  source={layout.source}
+                  name={layout.name || layout.source?.name || REAL_ROOM}
+                  dirty={dirty}
+                  report={report}
+                  issues={issues}
+                  onRoute={(row) => engineRef.current?.showRoute(row)}
+                  onIssues={() => setTab('items')}
                   onApply={applyConfig}
+                  onOpenFile={openFile}
+                  onSaved={markSaved}
+                  onReset={resetRoom}
                   onScreenshot={screenshot}
                   notify={notify}
-                  onReset={() => {
-                    clearLayout()
-                    setSelectedId(null)
-                    setLayout(defaultLayout())
-                  }}
                 />
               )}
             </div>
@@ -608,16 +954,27 @@ export default function RoomPage({ onOpenMonths }) {
         )}
       </AnimatePresence>
 
-      {selected && !drawer && (
-        <div className="room-sel-chip">
-          <span>{selected.name}</span>
+      {selected && !drawer && !walk && !editing && (
+        <div className={'room-sel-chip' + (info?.conflicts.length ? ' bad' : '')}>
+          <div className="room-sel-text">
+            <b>{selected.name}</b>
+            {info?.id === selected.id && (
+              <span>
+                {Math.round(info.size.w * 100)} × {Math.round(info.size.d * 100)} cm
+                {info.conflicts[0] ? ' · ⚠ ' + conflictText(info.conflicts[0]) : ''}
+              </span>
+            )}
+          </div>
+          <button onClick={startEdit} title="Düzenlemeyi aç ve bu eşyayı taşı (E)">
+            Taşı
+          </button>
           <button
             onClick={() => {
               setDrawer(true)
               setTab('items')
             }}
           >
-            Düzenle
+            Ayrıntı
           </button>
         </div>
       )}

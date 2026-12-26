@@ -13,11 +13,18 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 
 import { applyFinish, disposeMaterials, makeMaterials } from './materials'
 import { buildShell, derive } from './shell'
+import { anchorShift, clearances, conflicts, constrain, findSpot, footprint, restsOn } from './fit'
+import { zoneAt } from './plan'
+import { passages, widthText } from './passage'
+import { createOverlay } from './overlay'
+import { contactShadow } from './textures'
 import { buildAsset } from './assets'
 import { createLighting } from './lighting'
 
 const isTouch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
 const EYE = 1.62
+const TAP_MS = 500 // bundan uzun basış dokunma sayılmaz
+const tapSlop = (ev) => (ev.pointerType === 'mouse' ? 4 : 10) // titreyen parmak payı (piksel)
 
 const ACTIVE_MS = 450 // son değişiklikten sonra tam hızda kalma süresi
 const IDLE_DUST_MS = 66 // toz süzülürken duran kamerada ~15 kare
@@ -39,7 +46,9 @@ export class RoomEngine {
     this.settings = null
     this.plan = null
     this.selectedId = null
-    this.editing = true
+    // Kilitliyken eşya yerinden oynamaz: sürüklemek sadece kamerayı çevirir
+    this.editing = false
+    this.touches = new Set()
     this.blockers = []
     this.move = { f: 0, s: 0 }
     this.flyTo = null
@@ -111,7 +120,7 @@ export class RoomEngine {
     this.scene.add(this.selectionBox)
 
     this.grid = new THREE.GridHelper(16, 64, 0x6d7f8f, 0x2f3b47)
-    this.grid.position.set(-1.5, 0.004, 3)
+    this.grid.position.y = 0.006
     this.grid.material.opacity = 0.35
     this.grid.material.transparent = true
     this.grid.visible = false
@@ -122,6 +131,25 @@ export class RoomEngine {
     this.lighting = null
     this.itemRoot = new THREE.Group()
     this.scene.add(this.itemRoot)
+
+    // Eşyaların zemine değdiği yerdeki yumuşak kararma
+    this.contactRoot = new THREE.Group()
+    this.scene.add(this.contactRoot)
+    this.contactGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+    const contactMat = new THREE.MeshBasicMaterial({
+      map: contactShadow().map,
+      color: 0x15120f,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+    // [tam oturan eşya, ayaklı eşya]: masanın altı dolabın altı kadar kararmaz
+    this.contactMats = [contactMat, contactMat.clone()]
+    this.contactMats[1].opacity = 0.26
+    this.overlay = createOverlay(this.scene)
 
     this._bind()
     this._loop = this._loop.bind(this)
@@ -191,9 +219,11 @@ export class RoomEngine {
     this.shell.ceilings.forEach((c) => (c.visible = true))
     const selection = this.selectionBox.visible
     this.selectionBox.visible = false
+    this.overlay.hide(true)
     this.cubeCamera.position.set((d.room.x0 + d.room.x1) / 2, 1.3, (d.room.z0 + d.room.z1) / 2)
     this.cubeCamera.update(this.renderer, this.scene)
     this.selectionBox.visible = selection
+    this.overlay.hide(false)
     this._ceilShell = null // tavan görünürlüğü bir sonraki karede yeniden hesaplansın
   }
 
@@ -225,6 +255,10 @@ export class RoomEngine {
     this.lighting?.dispose()
     this.lighting = createLighting(this.scene, this.shell, plan)
     this.derived = derive(plan)
+    const r = this.derived.room
+    this.grid.position.x = (r.x0 + r.x1) / 2
+    this.grid.position.z = (r.z0 + r.z1) / 2
+    this.overlay.setPlan(plan, this.derived)
     this.entries.forEach((e, id) => {
       const it = this.items.find((i) => i.id === id)
       if (it?.light) e.lamp = this.lighting.addLamp(it, e.group)
@@ -275,7 +309,7 @@ export class RoomEngine {
         })
         group.scale.setScalar(it.scale ?? 1)
         this.itemRoot.add(group)
-        e = { key, group, lamp: null }
+        e = { key, group, lamp: null, local: null, contact: null }
         this.entries.set(it.id, e)
         if (it.light) e.lamp = this.lighting.addLamp(it, group)
       }
@@ -296,6 +330,7 @@ export class RoomEngine {
     this.entries.forEach((e, id) => {
       if (!seen.has(id)) this._removeEntry(id, e)
     })
+    this.entries.forEach((e) => this._syncContact(e))
     this._rebuildBlockers()
     this._syncSelection()
     this.lighting.markShadows()
@@ -303,8 +338,236 @@ export class RoomEngine {
     this.invalidate()
   }
 
+  // ------------------------------------------------------- ayak izi, boşluk
+  // Eşyanın dönmemiş haldeki kutusu; ölçek dahil, bir kez hesaplanır.
+  _local(e) {
+    if (e.local) return e.local
+    const box = new THREE.Box3()
+    const rel = new THREE.Matrix4()
+    const part = new THREE.Box3()
+    e.group.updateWorldMatrix(true, true)
+    const inv = new THREE.Matrix4().compose(
+      e.group.position,
+      e.group.quaternion,
+      new THREE.Vector3(1, 1, 1)
+    ).invert()
+    e.group.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
+      rel.multiplyMatrices(inv, o.matrixWorld)
+      box.union(part.copy(o.geometry.boundingBox).applyMatrix4(rel))
+    })
+    if (box.isEmpty()) box.set(new THREE.Vector3(-0.05, 0, -0.05), new THREE.Vector3(0.05, 0.1, 0.05))
+    e.local = box
+    return box
+  }
+
+  footprint(id) {
+    const e = this.entries.get(id)
+    const it = this.items.find((i) => i.id === id)
+    if (!e || !it) return null
+    return footprint(this._local(e), e.group.position.toArray(), THREE.MathUtils.radToDeg(e.group.rotation.y))
+  }
+
+  _others(id) {
+    const list = []
+    this.items.forEach((it) => {
+      if (it.id === id || it.hidden) return
+      const f = this.footprint(it.id)
+      if (f) list.push({ id: it.id, name: it.name || it.type, type: it.type, f })
+    })
+    return list
+  }
+
+  // Üstünde duranlar (masadaki ekran, dolabın üstündeki çiçek): eşyayla birlikte taşınır
+  riders(id) {
+    const f = this.footprint(id)
+    if (!f) return []
+    return this._others(id)
+      .filter((o) => restsOn(o, { f }))
+      .map((o) => o.id)
+  }
+
+  // Arayüzün gösterdiği her şey: kapladığı yer, dört yandaki boşluk, sorunlar
+  info(id, others = this._others(id)) {
+    const it = this.items.find((i) => i.id === id)
+    const f = this.footprint(id)
+    if (!it || !f) return null
+    const c = clearances(f, this.derived, others)
+    return {
+      id,
+      size: { w: f.hx * 2, d: f.hz * 2, h: f.y1 - f.y0 },
+      zone: c.zone,
+      sides: c.sides,
+      conflicts: conflicts({ f, type: it.type }, this.derived, others),
+    }
+  }
+
+  // Bütün yerleşimdeki çakışmalar (konsoldan ve "yerleşimi denetle"den)
+  audit() {
+    const seen = new Set()
+    const out = []
+    this.items.forEach((it) => {
+      if (it.hidden) return
+      this.info(it.id)?.conflicts.forEach((c) => {
+        const key = c.id ? [it.id, c.id].sort().join('|') : it.id + '|' + c.to
+        if (seen.has(key)) return
+        seen.add(key)
+        out.push({ itemId: it.id, name: it.name, ...c })
+      })
+    })
+    return out
+  }
+
+  // Kapıdan nereye, kaç santimlik yerden geçerek gidiliyor?
+  report() {
+    return this.derived ? passages(this.derived, this._others(null)) : null
+  }
+
+  showRoute(row) {
+    this.overlay.setRoute(row ? { ...row, text: widthText(row.width) } : null)
+    this.invalidate()
+  }
+
+  // Boyut / dönüş değişmeden önceki hâl; settle() ile birlikte kullanılır
+  anchor(id) {
+    const f = this.footprint(id)
+    const info = f && this.info(id)
+    return info ? { f, sides: info.sides } : null
+  }
+
+  // Eşyayı duvarların içinde ve dayandığı yere dayalı tut. Yeni konum ya da null.
+  settle(id, before = null) {
+    const e = this.entries.get(id)
+    const f = this.footprint(id)
+    if (!e || !f) return null
+    const [dx, dz] = anchorShift(before, f)
+    const moved = { ...f, x0: f.x0 + dx, x1: f.x1 + dx, z0: f.z0 + dz, z1: f.z1 + dz, cx: f.cx + dx, cz: f.cz + dz }
+    const type = this.items.find((i) => i.id === id)?.type
+    const fix = constrain(moved, this.derived, [], { snap: false, type })
+    const p = e.group.position
+    const over = f.y1 - this.derived.H
+    const y = over > 0.001 && p.y > 0.05 && p.y < this.derived.H - 0.01 ? Math.max(0, p.y - over) : p.y
+    const next = [p.x + dx + fix.dx, y, p.z + dz + fix.dz].map((v) => Math.round(v * 1000) / 1000)
+    return next.some((v, i) => Math.abs(v - p.getComponent(i)) > 0.0006) ? next : null
+  }
+
+  // Yeni eklenen eşya için boş yer; oda doluysa null (olduğu yerde kalır)
+  freeSpot(id) {
+    const e = this.entries.get(id)
+    const type = this.items.find((i) => i.id === id)?.type
+    if (!e || !type) return null
+    const local = this._local(e)
+    const p = e.group.position
+    const spot = findSpot((rot) => footprint(local, [0, p.y, 0], rot), type, [p.x, p.z], this.derived, this._others(id))
+    return spot && { pos: [spot.x, p.y, spot.z].map((v) => Math.round(v * 1000) / 1000), rot: spot.rot }
+  }
+
+  zoneOf(id) {
+    const f = this.footprint(id)
+    return f ? zoneAt(this.derived, f.cx, f.cz).name : 'any'
+  }
+
+  // Ok tuşları: ekranda hangi yöne basıldıysa odanın o yöndeki eksenine
+  nudge(sx, sy, step) {
+    const id = this.selectedId
+    const e = this.entries.get(id)
+    if (!e || !this.editing) return
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0)
+    if (right.lengthSq() < 1e-6) return
+    right.normalize()
+    const fwd = new THREE.Vector3(right.z, 0, -right.x)
+    const dir = right.multiplyScalar(sx).addScaledVector(fwd, sy)
+    const alongX = Math.abs(dir.x) > Math.abs(dir.z)
+    const dx = alongX ? Math.sign(dir.x) * step : 0
+    const dz = alongX ? 0 : Math.sign(dir.z) * step
+    const p = e.group.position
+    const want = footprint(this._local(e), [p.x + dx, p.y, p.z + dz], THREE.MathUtils.radToDeg(e.group.rotation.y))
+    const fix = constrain(want, this.derived, [], { snap: false, type: this.items.find((i) => i.id === id)?.type })
+    this.cb.onMoved?.(id, [p.x + dx + fix.dx, p.y, p.z + dz + fix.dz].map((v) => Math.round(v * 1000) / 1000))
+  }
+
+  _emitInfo(id = this.selectedId) {
+    const info = id ? this.info(id) : null
+    this.overlay.setGaps(info && this._gapsOn() ? this.footprint(id) : null, info)
+    this.selectionBox.material.color.set(info?.conflicts.length ? 0xff5a4a : this.editing ? 0xffc857 : 0xbfd6e2)
+    this.cb.onInfo?.(info)
+  }
+
+  _gapsOn() {
+    return !this._walking()
+  }
+
+  // Yere değen eşyanın altına yumuşak gölge
+  // Yalnızca zemine yakın parçalar gölge düşürür: klozetin üstündeki depo ya da
+  // masanın tablası temas gölgesini büyütmesin.
+  _ground(e) {
+    if (e.ground !== undefined) return e.ground
+    const local = this._local(e)
+    const top = local.min.y + 0.09
+    const N = 12
+    const cells = new Uint8Array(N * N)
+    const box = new THREE.Box3()
+    const rel = new THREE.Matrix4()
+    const inv = new THREE.Matrix4()
+      .compose(e.group.position, e.group.quaternion, new THREE.Vector3(1, 1, 1))
+      .invert()
+    const tri = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+    const sx = N / (local.max.x - local.min.x || 1)
+    const sz = N / (local.max.z - local.min.z || 1)
+    const cell = (v) => Math.min(N - 1, Math.max(0, Math.floor(v)))
+    e.group.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes.position) return
+      rel.multiplyMatrices(inv, o.matrixWorld)
+      const p = o.geometry.attributes.position
+      const ix = o.geometry.index
+      const n = ix ? ix.count : p.count
+      for (let i = 0; i + 2 < n; i += 3) {
+        tri.forEach((v, k) => v.fromBufferAttribute(p, ix ? ix.getX(i + k) : i + k).applyMatrix4(rel))
+        if (Math.max(tri[0].y, tri[1].y, tri[2].y) > top) continue
+        tri.forEach((v) => box.expandByPoint(v))
+        const x0 = cell((Math.min(tri[0].x, tri[1].x, tri[2].x) - local.min.x) * sx + 0.01)
+        const x1 = cell((Math.max(tri[0].x, tri[1].x, tri[2].x) - local.min.x) * sx - 0.01)
+        const z0 = cell((Math.min(tri[0].z, tri[1].z, tri[2].z) - local.min.z) * sz + 0.01)
+        const z1 = cell((Math.max(tri[0].z, tri[1].z, tri[2].z) - local.min.z) * sz - 0.01)
+        for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) cells[z * N + x] = 1
+      }
+    })
+    if (box.isEmpty()) e.ground = null
+    else {
+      const area = ((box.max.x - box.min.x) * sx * (box.max.z - box.min.z) * sz) || 1
+      const filled = cells.reduce((a, b) => a + b, 0)
+      e.ground = { box, solid: filled / area > 0.55 }
+    }
+    return e.ground
+  }
+
+  _syncContact(e) {
+    const box = this._local(e)
+    const y0 = e.group.position.y + box.min.y
+    const h = box.max.y - box.min.y
+    const ground = e.group.visible && y0 < 0.05 && h > 0.06 ? this._ground(e) : null
+    if (!ground) {
+      if (e.contact) e.contact.visible = false
+      return
+    }
+    if (!e.contact) {
+      e.contact = new THREE.Mesh(this.contactGeo, this.contactMats[ground.solid ? 0 : 1])
+      e.contact.userData.noRay = true
+      e.contact.renderOrder = 1
+      this.contactRoot.add(e.contact)
+    }
+    const f = footprint(ground.box, e.group.position.toArray(), THREE.MathUtils.radToDeg(e.group.rotation.y))
+    e.contact.material = this.contactMats[ground.solid ? 0 : 1]
+    e.contact.visible = true
+    e.contact.position.set(f.cx, 0.0035, f.cz)
+    e.contact.rotation.y = e.group.rotation.y
+    e.contact.scale.set(f.hx * 2 + 0.16, 1, f.hz * 2 + 0.16)
+  }
+
   _removeEntry(id, e) {
     this.itemRoot.remove(e.group)
+    if (e.contact) this.contactRoot.remove(e.contact)
     if (e.lamp) this.lighting.removeLamp(e.lamp)
     // içe aktarılan modellerin geometrisi önbellekte paylaşılıyor
     if (!e.group.userData.model) disposeObject(e.group)
@@ -312,6 +575,14 @@ export class RoomEngine {
   }
 
   _afterAsync() {
+    // içe aktarılan model yerine oturdu: ölçüsü artık belli
+    this.entries.forEach((e) => {
+      if (e.key.startsWith('importedModel')) {
+        e.local = null
+        e.ground = undefined
+      }
+      this._syncContact(e)
+    })
     this._rebuildBlockers()
     this._syncSelection()
     this.lighting?.markShadows()
@@ -323,6 +594,7 @@ export class RoomEngine {
     this.settings = s
     this.renderer.toneMappingExposure = s.exposure
     this.grid.visible = !!s.grid
+    this.overlay.setVisible(s.dims !== false && s.view !== 'walk')
     if (this.lighting && (!prev || prev.shadows !== s.shadows)) {
       const enabled = s.shadows !== 'off'
       if (this.renderer.shadowMap.enabled !== enabled) {
@@ -334,10 +606,38 @@ export class RoomEngine {
       }
       this.lighting.setShadowQuality(s.shadows)
     }
-    if (!prev || prev.view !== s.view) this._setView(s.view)
+    if (!prev || prev.view !== s.view) {
+      this._setView(s.view)
+      this._emitInfo()
+    }
     this.reflectionDirty = true
     if (s.adaptive === false && this.resScale !== 1) this._setResScale(1)
     this._applyCeiling()
+    this.invalidate()
+  }
+
+  // Düzenleme modu: eşyalar ancak bu açıkken taşınır
+  setEditing(on) {
+    this.editing = on
+    if (!on) this._cancelDrag()
+    this._syncSelection()
+    this.invalidate()
+  }
+
+  // Yarıda kalan sürükleme (ikinci parmak, gelen arama): eşya eski yerine döner
+  _cancelDrag() {
+    const d = this.dragging
+    if (!d) return
+    this.dragging = null
+    this.controls.enabled = !this._walking()
+    if (d.moved) {
+      d.start.forEach(([e, p]) => {
+        e.group.position.copy(p)
+        this._syncContact(e)
+      })
+      this.lighting.markShadows()
+      this._syncSelection()
+    }
     this.invalidate()
   }
 
@@ -356,6 +656,7 @@ export class RoomEngine {
     } else {
       this.selectionBox.visible = false
     }
+    this._emitInfo(e && e.group.visible ? this.selectedId : null)
   }
 
   // --------------------------------------------------------------- camera
@@ -394,32 +695,39 @@ export class RoomEngine {
     const d = this.derived
     const rcx = (d.room.x0 + d.room.x1) / 2
     const rcz = (d.room.z0 + d.room.z1) / 2
-    const bcx = (d.bath.x0 + d.bath.x1) / 2
     const bcz = (d.bath.z0 + d.bath.z1) / 2
+    const cx = (d.room.x0 + d.alcove.x1) / 2
+    const cz = d.room.z1 / 2
     const P = {
       hall: [
-        [0.1, 2.1, -2.6],
-        [0, 1.2, 2.4],
+        [d.entryDoor.x, 1.95, -1.9],
+        [0, 1.1, d.corridor.z1],
       ],
       room: [
-        [rcx + 0.4, 5.4, d.room.z0 - 3.0],
-        [rcx, 0.6, rcz],
+        [rcx + 0.3, 5.3, d.room.z0 - 2.9],
+        [rcx, 0.5, rcz],
       ],
       bath: [
-        [d.bath.x1 + 1.5, 3.9, d.bath.z0 - 2.1],
-        [bcx + 0.1, 0.7, bcz - 0.2],
+        [d.alcove.x1 + 1.3, 4.1, d.bath.z0 - 2.0],
+        [(d.bath.x0 + d.alcove.x1) / 2, 0.6, bcz - 0.1],
       ],
       top: [
-        [-1.6, 11.4, 2.9],
-        [-1.6, 0.4, 3.2],
+        [cx, 11.2, cz - 0.05],
+        [cx, 0, cz + 0.05],
       ],
       inside: [
-        [d.room.x1 - 0.5, 1.55, d.room.z0 + 1.0],
-        [d.room.x0, 1.05, this.plan.window.z],
+        [d.room.x1 - 0.35, 1.6, d.room.z0 + 1.15],
+        [d.room.x0 + 0.6, 1.0, rcz + 0.25],
       ],
     }
     const p = P[preset] || P.top
-    this._fly(new THREE.Vector3(...p[0]), new THREE.Vector3(...p[1]))
+    const pos = new THREE.Vector3(...p[0])
+    const target = new THREE.Vector3(...p[1])
+    if (preset !== 'inside') {
+      const k = preset === 'top' ? this.back || 1 : Math.max(1, (this.back || 1) * 0.8)
+      pos.sub(target).multiplyScalar(k).add(target)
+    }
+    this._fly(pos, target)
   }
 
   _fly(pos, target) {
@@ -464,17 +772,31 @@ export class RoomEngine {
         this.lookDrag = { x: ev.clientX, y: ev.clientY }
         return
       }
-      this.downPos = { x: ev.clientX, y: ev.clientY }
+      this.touches.add(ev.pointerId)
+      if (this.touches.size > 1) {
+        // iki parmak: yakınlaştırma. Ne seçim ne taşıma.
+        this._cancelDrag()
+        this.downPos = null
+        return
+      }
+      this.downPos = { x: ev.clientX, y: ev.clientY, t: performance.now() }
       if (!this.editing || ev.button !== 0) return
       const hit = this._pick(ev)
-      if (hit?.itemId) {
+      // Dokunmatikte yalnızca seçili eşya sürüklenir; başka yere değen parmak
+      // odayı çevirir. Seçmek için kısa dokunuş yeter (onUp).
+      if (hit?.itemId && (ev.pointerType === 'mouse' || hit.itemId === this.selectedId)) {
         const e = this.entries.get(hit.itemId)
         if (!e) return
-        this.select(hit.itemId)
+        if (hit.itemId !== this.selectedId) this.select(hit.itemId)
+        const riders = this.riders(hit.itemId)
         this.dragging = {
           id: hit.itemId,
           offset: new THREE.Vector3().subVectors(e.group.position, hit.point).setY(0),
           moved: false,
+          riders: riders.map((id) => this.entries.get(id)),
+          start: [hit.itemId, ...riders].map((id) => this.entries.get(id)).map((x) => [x, x.group.position.clone()]),
+          others: this._others(hit.itemId).filter((o) => !riders.includes(o.id)),
+          type: this.items.find((i) => i.id === hit.itemId)?.type,
         }
         this.dragPlane.set(new THREE.Vector3(0, 1, 0), -hit.point.y)
         this.controls.enabled = false
@@ -493,7 +815,9 @@ export class RoomEngine {
         }
         return
       }
-      if (!this.dragging) return
+      if (!this.dragging || !this.downPos) return
+      // tıklarken titreyen el eşyayı kaydırmasın
+      if (!this.dragging.moved && Math.hypot(ev.clientX - this.downPos.x, ev.clientY - this.downPos.y) < tapSlop(ev)) return
       this._toNDC(ev)
       this.raycaster.setFromCamera(this.pointer, this.camera)
       const p = new THREE.Vector3()
@@ -501,14 +825,43 @@ export class RoomEngine {
       p.add(this.dragging.offset)
       const e = this.entries.get(this.dragging.id)
       if (!e) return
-      e.group.position.x = Math.round(p.x * 100) / 100
-      e.group.position.z = Math.round(p.z * 100) / 100
+      // Alt basılıyken serbest; yoksa duvar ve kolonun dışında kalır, yakınsa yapışır
+      let x = Math.round(p.x * 100) / 100
+      let z = Math.round(p.z * 100) / 100
+      if (!ev.altKey) {
+        const want = footprint(
+          this._local(e),
+          [x, e.group.position.y, z],
+          THREE.MathUtils.radToDeg(e.group.rotation.y)
+        )
+        const fix = constrain(want, this.derived, this.dragging.others, {
+          snap: this.settings.snap !== false && !ev.shiftKey,
+          type: this.dragging.type,
+        })
+        x = Math.round((x + fix.dx) * 1000) / 1000
+        z = Math.round((z + fix.dz) * 1000) / 1000
+      }
+      this.dragging.riders.forEach((r) => {
+        r.group.position.x += x - e.group.position.x
+        r.group.position.z += z - e.group.position.z
+        this._syncContact(r)
+      })
+      e.group.position.x = x
+      e.group.position.z = z
       this.dragging.moved = true
       this.lighting.markShadows()
+      this._syncContact(e)
       this._syncSelection()
       this.invalidate()
     }
+    this.onCancel = (ev) => {
+      this.touches.delete(ev.pointerId)
+      this.lookDrag = null
+      this.downPos = null
+      this._cancelDrag()
+    }
     this.onUp = (ev) => {
+      this.touches.delete(ev.pointerId)
       this.lookDrag = null
       if (this.dragging) {
         const { id, moved } = this.dragging
@@ -520,18 +873,32 @@ export class RoomEngine {
         this.controls.enabled = !this._walking()
       } else if (this.downPos && !this._walking()) {
         const moved = Math.hypot(ev.clientX - this.downPos.x, ev.clientY - this.downPos.y)
-        if (moved < 4 && ev.target === c) {
-          const hit = this._pick(ev)
-          if (!hit?.itemId) this.select(null)
+        const quick = performance.now() - this.downPos.t < TAP_MS
+        if (quick && moved < tapSlop(ev) && ev.target === c && ev.button === 0) {
+          const id = this._pick(ev)?.itemId || null
+          if (id !== this.selectedId) this.select(id)
         }
       }
       this.downPos = null
     }
     this.onKey = (ev, down) => {
-      if (!this._walking()) return
       const tag = ev.target?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       const k = ev.key.toLowerCase()
+      if (!this._walking()) {
+        if (!down || !this.selectedId || ev.ctrlKey || ev.metaKey) return
+        const step = ev.shiftKey ? 0.1 : 0.01
+        const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[k]
+        if (!this.editing) {
+          if (dir || k === 'r') this.cb.onLocked?.()
+          return
+        }
+        if (dir) this.nudge(dir[0], dir[1], step)
+        else if (k === 'r') this.cb.onRotate?.(this.selectedId, ev.shiftKey ? -90 : 90)
+        else return
+        ev.preventDefault()
+        return
+      }
       if (['w', 'arrowup'].includes(k)) this.move.f = down ? 1 : 0
       else if (['s', 'arrowdown'].includes(k)) this.move.f = down ? -1 : 0
       else if (['a', 'arrowleft'].includes(k)) this.move.s = down ? -1 : 0
@@ -557,6 +924,7 @@ export class RoomEngine {
     c.addEventListener('pointerdown', this.onDown)
     window.addEventListener('pointermove', this.onMove)
     window.addEventListener('pointerup', this.onUp)
+    window.addEventListener('pointercancel', this.onCancel)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     document.addEventListener('pointerlockchange', this.onLockChange)
@@ -611,6 +979,10 @@ export class RoomEngine {
       }
     }
     if (!inside) return false
+    const inSolid = this.shell.solids.some(
+      (s) => x > s.x0 - m && x < s.x1 + m && z > s.z0 - m && z < s.z1 + m
+    )
+    if (inSolid) return false
     const r = 0.16
     return !this.blockers.some(
       (b) => x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r
@@ -641,9 +1013,15 @@ export class RoomEngine {
 
   _setResScale(scale) {
     this.resScale = scale
-    this.renderer.setPixelRatio(this.basePixelRatio * scale)
-    this.renderer.setSize(this.canvas.clientWidth || 800, this.canvas.clientHeight || 600, false)
+    this._applyResolution(false)
     this.cb.onResolution?.(scale)
+  }
+
+  // sharp: kamera durunca, yavaş cihazda bile tam çözünürlükte tek kare
+  _applyResolution(sharp) {
+    this.sharp = sharp
+    this.renderer.setPixelRatio(this.basePixelRatio * (sharp ? 1 : this.resScale))
+    this.renderer.setSize(this.canvas.clientWidth || 800, this.canvas.clientHeight || 600, false)
   }
 
   // Art arda çizilen karelerin aralığına bakar; tek takılmalara tepki vermez.
@@ -674,9 +1052,12 @@ export class RoomEngine {
       !!this.flyTo ||
       !!this.dragging ||
       s.view === 'walk' ||
-      this.lightsMoving
-    const wait = active ? 0 : s.dust ? IDLE_DUST_MS : IDLE_MS
+      !!this.lightsMoving
+    // çözünürlük düşürülmüşse cihaz yavaş: dururken toz için boşuna çizme
+    const slow = this.resScale < 1
+    const wait = active ? 0 : s.dust && !slow ? IDLE_DUST_MS : IDLE_MS
     if (now - this.lastRender < wait) return
+    if (slow && this.sharp === active) this._applyResolution(!active)
     if (!active && this.reflectionDirty) this._captureReflection()
     const sinceRender = now - this.lastRender
     const dt = Math.min(0.1, sinceRender / 1000)
@@ -706,15 +1087,19 @@ export class RoomEngine {
     const v = new THREE.Vector3()
     this.shell.walls.forEach((w) => {
       const n = w.userData.cutNormal
-      if (!n) return
-      if (!cut) {
-        w.visible = true
+      // kartonpiyer tavanla birlikte gizlenir
+      const on = !w.userData.ceil || this._ceilOn
+      if (!n || !cut) {
+        w.visible = on
         return
       }
       w.getWorldPosition(v)
       v.subVectors(cam, v)
-      w.visible = v.dot(n) > -0.15
+      w.visible = on && v.dot(n) > -0.15
     })
+    // karşı apartman yalnızca içeriden, pencereden bakarken
+    this.shell.outdoor.visible = this._ceilOn && cam.x > this.derived.room.x0
+    this.overlay.update(this.camera, this.canvas.clientHeight || 600, cam.y > this.plan.ceilH)
 
     this.renderer.render(this.scene, this.camera)
   }
@@ -726,6 +1111,16 @@ export class RoomEngine {
     // dar ekranlarda daha geniş açı, yoksa odaya çok yakın duruyor
     this.camera.fov = this.camera.aspect < 0.85 ? 66 : 52
     this.camera.updateProjectionMatrix()
+    // dar ekranda plan yanlardan taşmasın: dışarıdan bakarken kamerayı geri çek
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect
+    const back = Math.max(1, 0.54 / half)
+    const was = this.back || 1
+    this.back = back
+    if (back !== was && this.settings?.view !== 'walk') {
+      const pull = (p, t) => p.y > (this.plan?.ceilH || 2.5) && p.sub(t).multiplyScalar(back / was).add(t)
+      pull(this.camera.position, this.controls.target)
+      if (this.flyTo) pull(this.flyTo.pos, this.flyTo.target)
+    }
     this.renderer.setSize(w, h, false)
     this.invalidate()
   }
@@ -748,12 +1143,15 @@ export class RoomEngine {
     c.removeEventListener('pointerdown', this.onDown)
     window.removeEventListener('pointermove', this.onMove)
     window.removeEventListener('pointerup', this.onUp)
+    window.removeEventListener('pointercancel', this.onCancel)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     document.removeEventListener('pointerlockchange', this.onLockChange)
     c.removeEventListener('click', this.onCanvasClick)
     this.controls.dispose()
     this.lighting?.dispose()
+    this.overlay.dispose()
+    this.contactMats.forEach((m) => m.dispose())
     disposeObject(this.scene)
     disposeMaterials(this.M)
     this.envTexture?.dispose()

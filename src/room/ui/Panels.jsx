@@ -1,8 +1,12 @@
 // ---------------------------------------------------------------------------
 // Sağ paneldeki sekmeler: Ölçüler / Eşyalar / Işıklar / Görsel
 // ---------------------------------------------------------------------------
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ASSETS, ASSET_LIST } from '../lib/assets'
+import { conflictText } from '../lib/fit'
+import { PHOTO_BASED } from '../lib/plan'
+import { DEFAULT_PLAN } from '../data/defaults'
+import { PLAIN_FIELDS, SIZES } from '../data/sizes'
 
 // --------------------------------------------------------------- küçük parçalar
 export function Slider({ label, value, min, max, step = 0.01, unit = 'cm', mul = 100, onChange }) {
@@ -24,6 +28,58 @@ export function Slider({ label, value, min, max, step = 0.01, unit = 'cm', mul =
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
     </label>
+  )
+}
+
+// Santim olarak yazılan sayı kutusu. Yazarken değil, Enter'da ya da çıkınca uygular.
+export function NumField({ value, min = -Infinity, max = Infinity, step = 1, mul = 100, unit = 'cm', label, onChange }) {
+  const show = (v) => String(Math.round(v * mul * 10) / 10)
+  const [text, setText] = useState(show(value))
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) setText(show(value))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, editing])
+  const apply = (n) => {
+    const v = Math.min(max, Math.max(min, n / mul))
+    if (Number.isFinite(v) && Math.abs(v - value) > 1e-6) onChange(v)
+    else setText(show(value))
+  }
+  const commit = () => {
+    setEditing(false)
+    apply(parseFloat(text.replace(',', '.')))
+  }
+  return (
+    <span className="rm-num">
+      <button type="button" aria-label={(label || 'Değer') + ' azalt'} onClick={() => apply(value * mul - step)}>
+        −
+      </button>
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={label}
+        value={text}
+        onFocus={(e) => {
+          setEditing(true)
+          e.target.select()
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.target.blur()
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            const n = value * mul + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1)
+            setText(show(n / mul))
+            apply(n)
+          }
+        }}
+      />
+      <i>{unit}</i>
+      <button type="button" aria-label={(label || 'Değer') + ' artır'} onClick={() => apply(value * mul + step)}>
+        +
+      </button>
+    </span>
   )
 }
 
@@ -60,60 +116,164 @@ export function Segmented({ value, options, onChange }) {
   )
 }
 
+// Kilit şeridi: düzenleme kapalıyken hiçbir şey yerinden oynamaz
+export function LockStrip({ editing, text, onEdit, onDone }) {
+  return (
+    <div className={'rm-lock' + (editing ? ' on' : '')}>
+      <span>{editing ? '✏️ Düzenleme açık' : '🔒 ' + text}</span>
+      <button type="button" className="rm-btn small" onClick={editing ? onDone : onEdit}>
+        {editing ? '✓ Bitti' : 'Düzenlemeyi aç'}
+      </button>
+    </div>
+  )
+}
+
 // ------------------------------------------------------------------ ÖLÇÜLER
-export function MeasuresPanel({ plan, patchPlan }) {
-  const p = plan
-  const sub = (key, field) => (v) => patchPlan({ [key]: { ...p[key], [field]: v } })
-  const subPil = (field) => (v) =>
-    patchPlan({ room: { ...p.room, pilaster: { ...p.room.pilaster, [field]: v } } })
+const PLAN_FIELDS = [
+  [
+    'Oda',
+    [
+      ['room.w', 'Uzunluk (kapıdan pencereye)', 2.5, 8],
+      ['room.d', 'Genişlik (yataktan kanepeye)', 2, 6],
+      ['ceilH', 'Tavan yüksekliği', 2.2, 3.4],
+    ],
+  ],
+  [
+    'Odadaki kolon ve çıkıntı',
+    [
+      ['room.column.from', 'Kolon: pencere duvarından', 0, 5],
+      ['room.column.w', 'Kolon genişliği', 0, 2],
+      ['room.column.d', 'Kolonun duvardan çıkması', 0, 0.6],
+      ['room.corner.w', 'Siyah raf arkası çıkıntı: genişlik', 0, 1.5],
+      ['room.corner.d', 'Siyah raf arkası çıkıntı: derinlik', 0, 0.4],
+    ],
+  ],
+  [
+    'Pencere',
+    [
+      ['window.off', 'Kanepe duvarından', 0, 2],
+      ['window.w', 'Genişlik', 0.6, 2.8],
+      ['window.sill', 'Yerden yükseklik', 0, 1.6],
+      ['window.h', 'Yükseklik', 0.6, 2.2],
+      ['trim.pelmet', 'Perdelik: tavanda duvardan çıkma', 0, 0.4],
+    ],
+  ],
+  [
+    'Banyo',
+    [
+      ['bath.w', 'Desenli duvardan küvete', 1.3, 4],
+      ['bath.d', 'Kapı duvarından karşıya', 1.2, 3.6],
+      ['bath.column.w', 'Kolon: duvardan çıkması', 0, 0.8],
+      ['bath.column.l', 'Kolon: duvar boyunca', 0, 1.2],
+      ['bath.niche.w', 'Klozet girintisi: genişlik', 0.5, 1.5],
+      ['bath.niche.d', 'Klozet girintisi: derinlik', 0, 1.4],
+      ['bath.tub.l', 'Küvet uzunluğu', 1, 2],
+      ['bath.tub.d', 'Küvet derinliği', 0.5, 1],
+      ['bath.tub.h', 'Küvet yüksekliği', 0.3, 0.7],
+      ['bath.tub.back', 'Küvetin kapı duvarını geçmesi', 0, 1],
+      ['bath.ceil', 'Asma tavan yüksekliği', 1.9, 3.4],
+    ],
+  ],
+  [
+    'Koridor',
+    [
+      ['corridor.w', 'Genişlik', 0.8, 2.2],
+      ['corridor.l', 'Uzunluk', 2, 7],
+      ['corridor.jogD', 'Girişteki çıkıntı: derinlik', 0, 0.4],
+      ['corridor.jogL', 'Girişteki çıkıntı: uzunluk', 0, 3],
+      ['room.z0', 'Odanın başladığı yer', 0, 4],
+    ],
+  ],
+  [
+    'Gömme dolap',
+    [
+      ['wardrobe.len', 'Uzunluk', 0.8, 3.8],
+      ['wardrobe.depth', 'Derinlik', 0.3, 0.9],
+      ['wardrobe.h', 'Yükseklik', 1.4, 2.7],
+      ['wardrobe.z0', 'Girişten uzaklığı', 0, 3],
+    ],
+  ],
+  [
+    'Kapılar',
+    [
+      ['roomDoor.w', 'Oda kapısı genişliği', 0.6, 1.2],
+      ['roomDoor.h', 'Oda kapısı yüksekliği', 1.8, 2.3],
+      ['roomDoor.off', 'Oda kapısı: yatak duvarından', 0, 2.5],
+      ['bathDoor.w', 'Banyo kapısı genişliği', 0.55, 1.0],
+      ['bathDoor.h', 'Banyo kapısı yüksekliği', 1.8, 2.3],
+      ['bathDoor.off', 'Banyo kapısı: desenli duvardan', 0, 1],
+      ['entryDoor.w', 'Giriş kapısı genişliği', 0.6, 1.1],
+      ['entryDoor.h', 'Giriş kapısı yüksekliği', 1.8, 2.3],
+    ],
+  ],
+  ['Genel', [['wallT', 'Duvar kalınlığı', 0.06, 0.3]]],
+]
+
+const getPath = (o, path) => path.split('.').reduce((v, k) => v?.[k], o)
+// Yalnızca değişen dalı kopyalar; patchPlan'a verilecek parçayı döndürür
+const planPatch = (plan, path, value) => {
+  const [head, ...rest] = path.split('.')
+  if (!rest.length) return { [head]: value }
+  const set = (o, keys) => ({ ...o, [keys[0]]: keys.length > 1 ? set(o[keys[0]], keys.slice(1)) : value })
+  return { [head]: set(plan[head], rest) }
+}
+
+export function MeasuresPanel({ plan, patchPlan, editing, onEdit, onDone }) {
+  const changed = PLAN_FIELDS.some(([, list]) =>
+    list.some(([path]) => Math.abs(getPath(plan, path) - getPath(DEFAULT_PLAN, path)) > 1e-6)
+  )
+  const restore = () => {
+    const { finish, rev, trim, wardrobe, ...rest } = JSON.parse(JSON.stringify(DEFAULT_PLAN))
+    patchPlan({ ...rest, wardrobe: { ...wardrobe, open: plan.wardrobe.open } })
+  }
   return (
     <div className="rm-stack">
+      <LockStrip editing={editing} text="Ölçüler kilitli" onEdit={onEdit} onDone={onDone} />
       <p className="rm-note">
-        Ölçüler fotoğraflardan tahmin. Mezurayla ölçünce buradan düzelt; eşyalar en
-        yakın duvarlarına yapışık kalır.
+        <b className="rm-tag ok">ölçüldü</b> metreyle aldığınız ölçü. <b className="rm-tag">≈ fotoğraf</b>{' '}
+        fotoğrafların perspektifinden hesaplandı, birkaç cm oynayabilir. Metreyle ölçünce buraya yaz: duvarlar
+        yeniden kurulur, eşyalar dayandıkları duvarda kalır.
       </p>
-
-      <h4>Genel</h4>
-      <Slider label="Tavan yüksekliği" value={p.ceilH} min={2.2} max={3.4} onChange={(v) => patchPlan({ ceilH: v })} />
-      <Slider label="Duvar kalınlığı" value={p.wallT} min={0.06} max={0.3} step={0.005} onChange={(v) => patchPlan({ wallT: v })} />
-
-      <h4>Koridor</h4>
-      <Slider label="Genişlik" value={p.corridor.w} min={0.8} max={2.2} onChange={sub('corridor', 'w')} />
-      <Slider label="Uzunluk" value={p.corridor.l} min={2} max={7} onChange={sub('corridor', 'l')} />
-
-      <h4>Oda</h4>
-      <Slider label="Uzunluk (kapıdan pencereye)" value={p.room.w} min={2.5} max={8} onChange={sub('room', 'w')} />
-      <Slider label="Genişlik (yataktan kanepeye)" value={p.room.d} min={2} max={6} onChange={sub('room', 'd')} />
-      <Slider label="Koridordaki başlangıcı" value={p.room.z0} min={0} max={4} onChange={sub('room', 'z0')} />
-      <Slider label="Kolonun kapıya uzaklığı" value={p.room.pilaster.x} min={0.3} max={7} onChange={subPil('x')} />
-      <Slider label="Kolon genişliği" value={p.room.pilaster.w} min={0} max={1} onChange={subPil('w')} />
-      <Slider label="Kolon derinliği" value={p.room.pilaster.d} min={0} max={0.6} onChange={subPil('d')} />
-
-      <h4>Banyo</h4>
-      <Slider label="Genişlik" value={p.bath.w} min={1.3} max={4} onChange={sub('bath', 'w')} />
-      <Slider label="Derinlik" value={p.bath.d} min={1.2} max={3.6} onChange={sub('bath', 'd')} />
-      <Slider label="Klozet girintisi" value={p.bath.notch} min={0} max={1.4} onChange={sub('bath', 'notch')} />
-      <Slider label="Asma tavan yüksekliği" value={p.bath.ceil} min={2} max={3.4} onChange={sub('bath', 'ceil')} />
-
-      <h4>Gömme dolap</h4>
-      <Slider label="Uzunluk" value={p.wardrobe.len} min={0.8} max={3.8} onChange={sub('wardrobe', 'len')} />
-      <Slider label="Derinlik" value={p.wardrobe.depth} min={0.3} max={0.9} onChange={sub('wardrobe', 'depth')} />
-      <Slider label="Yükseklik" value={p.wardrobe.h} min={1.4} max={2.7} onChange={sub('wardrobe', 'h')} />
-      <Slider label="Girişe uzaklığı" value={p.wardrobe.z0} min={0} max={3} onChange={sub('wardrobe', 'z0')} />
-      <Switch label="Sürgülü kapağı açık (ayakkabılar görünsün)" checked={p.wardrobe.open} onChange={sub('wardrobe', 'open')} />
-
-      <h4>Pencere</h4>
-      <Slider label="Genişlik" value={p.window.w} min={0.6} max={2.6} onChange={sub('window', 'w')} />
-      <Slider label="Yükseklik" value={p.window.h} min={0.6} max={2.2} onChange={sub('window', 'h')} />
-      <Slider label="Denizlik yüksekliği" value={p.window.sill} min={0.3} max={1.6} onChange={sub('window', 'sill')} />
-      <Slider label="Duvardaki yeri" value={p.window.z} min={0.8} max={8} onChange={sub('window', 'z')} />
-
-      <h4>Kapılar</h4>
-      <Slider label="Giriş kapısı genişliği" value={p.entryDoor.w} min={0.6} max={1.1} onChange={sub('entryDoor', 'w')} />
-      <Slider label="Oda kapısı genişliği" value={p.roomDoor.w} min={0.6} max={1.2} onChange={sub('roomDoor', 'w')} />
-      <Slider label="Oda kapısının yeri" value={p.roomDoor.z} min={0.6} max={6} onChange={sub('roomDoor', 'z')} />
-      <Slider label="Banyo kapısı genişliği" value={p.bathDoor.w} min={0.55} max={1.0} onChange={sub('bathDoor', 'w')} />
-      <Slider label="Banyo kapısının yeri" value={p.bathDoor.x} min={-0.5} max={0.5} onChange={sub('bathDoor', 'x')} />
+      {changed && editing && (
+        <button className="rm-btn wide" onClick={restore}>
+          Kayıtlı gerçek ölçülere dön
+        </button>
+      )}
+      {PLAN_FIELDS.map(([title, list]) => (
+        <div key={title} className="rm-measures">
+          <h4>{title}</h4>
+          {list.map(([path, label, min, max]) => {
+            const v = getPath(plan, path)
+            const own = Math.abs(v - getPath(DEFAULT_PLAN, path)) > 1e-6
+            return (
+              <div key={path} className="rm-measure">
+                <span className="rm-measure-name">
+                  {label}
+                  {own ? (
+                    <b className="rm-tag edited">değişti</b>
+                  ) : PHOTO_BASED.has(path) ? (
+                    <b className="rm-tag">≈ fotoğraf</b>
+                  ) : (
+                    <b className="rm-tag ok">ölçüldü</b>
+                  )}
+                </span>
+                {editing ? (
+                  <NumField label={label} value={v} min={min} max={max} onChange={(n) => patchPlan(planPatch(plan, path, n))} />
+                ) : (
+                  <b className="rm-fixed">{String(Math.round(v * 1000) / 10).replace('.', ',')} cm</b>
+                )}
+              </div>
+            )
+          })}
+          {title === 'Gömme dolap' && (
+            <Switch
+              label="Sürgülü kapağı açık (ayakkabılar görünsün)"
+              checked={plan.wardrobe.open}
+              onChange={(v) => patchPlan(planPatch(plan, 'wardrobe.open', v))}
+            />
+          )}
+        </div>
+      ))}
     </div>
   )
 }
@@ -146,20 +306,133 @@ function ModelEditor({ item, onUpdate }) {
   )
 }
 
+// --------------------------------------------------- seçili eşya: ölçü ve yer
+const cm = (v) => Math.round(v * 100)
+// -180..180 arasında tut
+export const turn = (rot, by) => ((((rot || 0) + by + 180) % 360) + 360) % 360 - 180
+
+function SizeEditor({ item, onResize }) {
+  const def = SIZES[item.type]
+  if (!def) return null
+  const p = item.params || {}
+  const same = (set) => Object.entries(set).every(([k, v]) => Math.abs((p[k] ?? defOf(def, k)) - v) < 1e-6)
+  return (
+    <>
+      <h4>Ölçü</h4>
+      {def.presets && (
+        <div className="rm-row wrap tight">
+          {def.presets.map(([label, set]) => (
+            <button
+              key={label}
+              type="button"
+              className={'rm-pill' + (same(set) ? ' on' : '')}
+              onClick={() => onResize({ ...p, ...set })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {def.fields.map(([key, label, min, max, d]) => {
+        const plain = PLAIN_FIELDS[key]
+        return (
+          <div key={key} className="rm-measure">
+            <span className="rm-measure-name">{label}</span>
+            <NumField
+              label={label}
+              value={p[key] ?? d}
+              min={min}
+              max={max}
+              mul={plain ? 1 : 100}
+              unit={plain ? (key === 'inches' ? 'inç' : 'adet') : 'cm'}
+              onChange={(v) => onResize({ ...p, [key]: plain ? Math.round(v) : v })}
+            />
+          </div>
+        )
+      })}
+    </>
+  )
+}
+const defOf = (def, key) => def.fields.find((f) => f[0] === key)?.[4]
+
+function PlaceEditor({ item, info, onMove }) {
+  const side = Object.fromEntries(info.sides.map((s) => [s.side, s]))
+  const shift = (axis, by) => {
+    const pos = [...item.pos]
+    pos[axis] = Math.round((pos[axis] + by) * 1000) / 1000
+    onMove(pos)
+  }
+  const row = (key) => {
+    const s = side[key]
+    const axis = key[0] === 'x' ? 0 : 2
+    const toward = key[1] === '0' ? -1 : 1 // duvara doğru yön
+    const blocked = s.to !== s.wall
+    return (
+      <div key={key} className="rm-side">
+        <div className="rm-measure">
+          <span className="rm-measure-name">{s.wall}</span>
+          <NumField label={s.wall + ' uzaklığı'} value={s.wallDist} onChange={(v) => shift(axis, toward * (s.wallDist - v))} />
+          <button
+            type="button"
+            className="rm-pill"
+            disabled={s.dist < 0.002}
+            title={s.to + ' tarafına yasla'}
+            onClick={() => shift(axis, toward * s.dist)}
+          >
+            Yasla
+          </button>
+        </div>
+        {blocked && (
+          <span className={'rm-side-note' + (s.dist > 0.02 && s.dist < 0.6 ? ' tight' : '')}>
+            arada {s.to}: {s.dist < 0.005 ? 'bitişik' : cm(s.dist) + ' cm boşluk'}
+          </span>
+        )}
+      </div>
+    )
+  }
+  const centre = (a, b, axis) => {
+    const by = (side[b].dist - side[a].dist) / 2
+    return (
+      <button type="button" className="rm-pill" disabled={Math.abs(by) < 0.003} onClick={() => shift(axis, by)}>
+        İkisinin ortasına al
+      </button>
+    )
+  }
+  return (
+    <>
+      <h4>Yeri</h4>
+      {row('x0')}
+      {row('x1')}
+      {centre('x0', 'x1', 0)}
+      {row('z0')}
+      {row('z1')}
+      {centre('z0', 'z1', 2)}
+    </>
+  )
+}
+
 // ------------------------------------------------------------------ EŞYALAR
 const ZONE_LABEL = { corridor: 'Koridor', room: 'Oda', bath: 'Banyo', any: 'Diğer' }
 
 export function ItemsPanel({
   items,
   custom,
+  editing,
+  onEdit,
+  onDone,
   selectedId,
+  info,
+  issues,
   onSelect,
   onUpdate,
+  onReshape,
+  onMove,
   onAdd,
   onRemove,
   onDuplicate,
 }) {
   const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
   const sel = items.find((i) => i.id === selectedId)
   const grouped = useMemo(() => {
     const g = {}
@@ -169,12 +442,42 @@ export function ItemsPanel({
     })
     return g
   }, [items])
+  const troubled = useMemo(() => new Set(issues.flatMap((c) => [c.itemId, c.id])), [issues])
 
   const isLampType = !!(sel && ASSETS[sel.type]?.light)
+  const here = sel && info?.id === sel.id ? info : null
+  const q = query.trim().toLocaleLowerCase('tr')
+  const tiles = ASSET_LIST.filter((a) => !q || a.label.toLocaleLowerCase('tr').includes(q))
 
   return (
     <div className="rm-stack">
-      {sel ? (
+      <LockStrip editing={editing} text="Eşyalar kilitli, sadece bakıyorsun" onEdit={onEdit} onDone={onDone} />
+      {sel && !editing ? (
+        <div className="rm-card rm-selected">
+          <div className="rm-card-head">
+            <b>{sel.name}</b>
+            <button className="rm-x" aria-label="Seçimi bırak" onClick={() => onSelect(null)}>
+              ✕
+            </button>
+          </div>
+          {here && (
+            <p className="rm-foot">
+              {cm(here.size.w)} × {cm(here.size.d)} cm yer kaplıyor, {cm(here.size.h)} cm yüksek
+            </p>
+          )}
+          {here?.conflicts.slice(0, 3).map((c) => (
+            <p key={c.kind + (c.id || c.to)} className="rm-warn">
+              ⚠ {conflictText(c)}
+            </p>
+          ))}
+          {here?.sides.map((s) => (
+            <div key={s.side} className="rm-fact">
+              <span>{s.to}</span>
+              <b>{s.dist < 0.005 ? 'bitişik' : cm(s.dist) + ' cm'}</b>
+            </div>
+          ))}
+        </div>
+      ) : sel ? (
         <div className="rm-card rm-selected">
           <div className="rm-card-head">
             <input
@@ -182,16 +485,47 @@ export function ItemsPanel({
               value={sel.name || ''}
               onChange={(e) => onUpdate(sel.id, { name: e.target.value })}
             />
-            <button className="rm-x" onClick={() => onSelect(null)}>
+            <button className="rm-x" aria-label="Seçimi bırak" onClick={() => onSelect(null)}>
               ✕
             </button>
           </div>
-          <Slider label="Sağ - sol" value={sel.pos[0]} min={-8} max={3} onChange={(v) => onUpdate(sel.id, { pos: [v, sel.pos[1], sel.pos[2]] })} />
-          <Slider label="Ön - arka" value={sel.pos[2]} min={-1} max={8} onChange={(v) => onUpdate(sel.id, { pos: [sel.pos[0], sel.pos[1], v] })} />
-          <Slider label="Yükseklik" value={sel.pos[1]} min={0} max={3.4} onChange={(v) => onUpdate(sel.id, { pos: [sel.pos[0], v, sel.pos[2]] })} />
-          <Slider label="Dönüş" value={sel.rot || 0} min={-180} max={180} step={1} unit="°" mul={1} onChange={(v) => onUpdate(sel.id, { rot: v })} />
-          <Slider label="Büyüklük" value={sel.scale ?? 1} min={0.2} max={3} unit="%" onChange={(v) => onUpdate(sel.id, { scale: v })} />
+          {here && (
+            <p className="rm-foot">
+              {cm(here.size.w)} × {cm(here.size.d)} cm yer kaplıyor, {cm(here.size.h)} cm yüksek
+            </p>
+          )}
+          {here?.conflicts.slice(0, 3).map((c) => (
+            <p key={c.kind + (c.id || c.to)} className="rm-warn">
+              ⚠ {conflictText(c)}
+            </p>
+          ))}
+          {here?.conflicts.length > 3 && (
+            <p className="rm-foot">ve {here.conflicts.length - 3} eşyayla daha çakışıyor</p>
+          )}
+          <div className="rm-row">
+            <button className="rm-btn wide" onClick={() => onReshape(sel.id, { rot: turn(sel.rot, -90) })}>
+              ↺ 90°
+            </button>
+            <button className="rm-btn wide" onClick={() => onReshape(sel.id, { rot: turn(sel.rot, 90) })}>
+              ↻ 90°
+            </button>
+          </div>
+
+          <SizeEditor item={sel} onResize={(params) => onReshape(sel.id, { params })} />
           {sel.type === 'importedModel' && <ModelEditor item={sel} onUpdate={onUpdate} />}
+          {here && <PlaceEditor item={sel} info={here} onMove={(pos) => onMove(sel.id, pos)} />}
+          <div className="rm-measure">
+            <span className="rm-measure-name">Yerden yükseklik</span>
+            <NumField
+              label="Yerden yükseklik"
+              value={sel.pos[1]}
+              min={0}
+              max={3.4}
+              onChange={(v) => onMove(sel.id, [sel.pos[0], v, sel.pos[2]])}
+            />
+          </div>
+          <Slider label="Dönüş" value={sel.rot || 0} min={-180} max={180} step={1} unit="°" mul={1} onChange={(v) => onReshape(sel.id, { rot: v })} />
+          <Slider label="Büyüklük (oranlı)" value={sel.scale ?? 1} min={0.2} max={3} unit="%" onChange={(v) => onReshape(sel.id, { scale: v })} />
           {!isLampType && (
             <Switch
               label="Işık kaynağı olsun"
@@ -204,17 +538,23 @@ export function ItemsPanel({
             />
           )}
           <div className="rm-row">
-            <button className="rm-btn" onClick={() => onDuplicate(sel.id)}>
+            <button className="rm-btn wide" onClick={() => onDuplicate(sel.id)}>
               Kopyala
             </button>
-            <button className="rm-btn danger" onClick={() => onRemove(sel.id)}>
+            <button className="rm-btn wide" onClick={() => onUpdate(sel.id, { hidden: !sel.hidden })}>
+              {sel.hidden ? 'Göster' : 'Gizle'}
+            </button>
+            <button className="rm-btn danger wide" onClick={() => onRemove(sel.id)}>
               Sil
             </button>
           </div>
-          <p className="rm-note small">Eşyayı sahnede sürükleyerek de taşıyabilirsin.</p>
+          <p className="rm-note small">
+            Sahnede sürükle: duvara ve kolona yapışır, içine girmez. Shift yapışmayı, Alt duvar sınırını kapatır. Ok
+            tuşları 1 cm, Shift ile 10 cm oynatır; R çevirir, Ctrl+Z geri alır.
+          </p>
         </div>
       ) : (
-        <p className="rm-note">Bir eşyaya tıkla ya da listeden seç.</p>
+        <p className="rm-note">Bir eşyaya tıkla ya da listeden seç; ölçüsü ve duvarlara uzaklığı burada açılır.</p>
       )}
 
       <button className="rm-btn primary wide" onClick={() => setAdding((a) => !a)}>
@@ -222,31 +562,48 @@ export function ItemsPanel({
       </button>
 
       {adding && (
-        <div className="rm-grid">
-          {custom.map((c) => (
-            <button
-              key={c.id}
-              className="rm-tile custom"
-              onClick={() => {
-                onAdd(c.template, c.params, c.name)
-                setAdding(false)
-              }}
-            >
-              <span className="rm-tile-ico">{c.template === 'importedModel' ? '🧩' : '🖼️'}</span>
-              <span>{c.name}</span>
-            </button>
-          ))}
-          {ASSET_LIST.map((a) => (
-            <button
-              key={a.key}
-              className="rm-tile"
-              onClick={() => {
-                onAdd(a.key)
-                setAdding(false)
-              }}
-            >
-              <span className="rm-tile-ico">{a.icon}</span>
-              <span>{a.label}</span>
+        <>
+          <input className="rm-input" value={query} placeholder="Ara: yatak, dolap, masa…" onChange={(e) => setQuery(e.target.value)} />
+          <div className="rm-grid">
+            {custom.map((c) => (
+              <button
+                key={c.id}
+                className="rm-tile custom"
+                onClick={() => {
+                  onAdd(c.template, c.params, c.name)
+                  setAdding(false)
+                }}
+              >
+                <span className="rm-tile-ico">{c.template === 'importedModel' ? '🧩' : '🖼️'}</span>
+                <span>{c.name}</span>
+              </button>
+            ))}
+            {tiles.map((a) => (
+              <button
+                key={a.key}
+                className="rm-tile"
+                onClick={() => {
+                  onAdd(a.key)
+                  setAdding(false)
+                }}
+              >
+                <span className="rm-tile-ico">{a.icon}</span>
+                <span>{a.label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {issues.length > 0 && (
+        <div className="rm-group">
+          <h4>Sığmayan / çakışan ({issues.length})</h4>
+          {issues.map((c) => (
+            <button key={c.itemId + c.kind + (c.id || c.to)} className="rm-item warn" onClick={() => onSelect(c.itemId)}>
+              <span className="rm-item-ico">⚠</span>
+              <span className="rm-item-name">
+                {c.name}: {conflictText(c)}
+              </span>
             </button>
           ))}
         </div>
@@ -263,15 +620,19 @@ export function ItemsPanel({
             >
               <span className="rm-item-ico">{ASSETS[i.type]?.icon || '📦'}</span>
               <span className="rm-item-name">{i.name || ASSETS[i.type]?.label || i.type}</span>
-              <span
-                className="rm-eye"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onUpdate(i.id, { hidden: !i.hidden })
-                }}
-              >
-                {i.hidden ? '🚫' : '👁'}
-              </span>
+              {troubled.has(i.id) && <span className="rm-item-warn">⚠</span>}
+              {(editing || i.hidden) && (
+                <span
+                  className="rm-eye"
+                  onClick={(e) => {
+                    if (!editing) return
+                    e.stopPropagation()
+                    onUpdate(i.id, { hidden: !i.hidden })
+                  }}
+                >
+                  {i.hidden ? '🚫' : '👁'}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -417,6 +778,8 @@ export function LookPanel({ settings, patchSettings, plan, patchPlan }) {
       />
       {fin.roomDoor && color('Kapı rengi', 'roomDoor')}
       <h4>Görünüm</h4>
+      <Switch label="Ölçü çizgileri ve kolon etiketleri" checked={settings.dims !== false} onChange={(v) => patchSettings({ dims: v })} />
+      <Switch label="Taşırken duvara ve eşyaya yapış" checked={settings.snap !== false} onChange={(v) => patchSettings({ snap: v })} />
       <Switch label="Tavan görünsün" checked={settings.showCeiling} onChange={(v) => patchSettings({ showCeiling: v })} />
       <Switch label="Öne gelen duvarları gizle" checked={settings.cutaway} onChange={(v) => patchSettings({ cutaway: v })} />
       <Switch label="Işık huzmesi ve toz" checked={settings.dust} onChange={(v) => patchSettings({ dust: v })} />
