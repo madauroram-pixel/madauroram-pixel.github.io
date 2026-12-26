@@ -57,7 +57,9 @@ export default function EditBar({ item, info, step, changed, undoable, onStep, o
             {bad
               ? '⚠ ' + conflictText(bad)
               : here
-                ? Math.round(here.size.w * 100) + ' × ' + Math.round(here.size.d * 100) + ' cm' + (near ? ' · ' + near.to + ': ' + Math.round(near.dist * 100) + ' cm' : '')
+                ? here.doors[0]
+                  ? '🚪 ' + conflictText({ kind: 'door', ...here.doors[0] })
+                  : Math.round(here.size.w * 100) + ' × ' + Math.round(here.size.d * 100) + ' cm' + (near ? ' · ' + near.to + ': ' + Math.round(near.dist * 100) + ' cm' : '')
                 : 'Taşımak için bir eşyaya dokun'}
           </span>
         </div>

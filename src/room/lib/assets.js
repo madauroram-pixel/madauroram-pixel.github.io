@@ -28,6 +28,7 @@ import {
   std,
 } from './assetKit'
 import { DESIGN_ASSETS } from './assetsDesign'
+import { PRODUCT_ASSETS } from './assetsProducts'
 import { STORAGE_ASSETS } from './assetsStorage'
 
 // Banyo mobilyasının kırık beyaz lakesi
@@ -1473,7 +1474,7 @@ export const ASSETS = {
   },
 }
 
-Object.assign(ASSETS, DESIGN_ASSETS, STORAGE_ASSETS)
+Object.assign(ASSETS, DESIGN_ASSETS, STORAGE_ASSETS, PRODUCT_ASSETS)
 
 export const ASSET_LIST = Object.entries(ASSETS)
   .filter(([, a]) => !a.hidden)

@@ -88,6 +88,7 @@ değmediği yerler fotoğrafların perspektifinden hesaplandı.
 - **İçinde gez**: birinci şahıs. Bilgisayarda `W A S D`, tıklayıp fareyle ya da
   sürükleyerek bak; telefonda soldaki yuvarlak çubukla yürü,
   öteki parmakla aynı anda etrafa bak. Çubuğu ne kadar itersen o kadar hızlı.
+- **Kapıya dokun**: açılır, kapanır (yürürken 2,6 m yakından). Aşağıda **Kapılar**.
 - **Ölçüler** düğmesi duvar, kolon ve pencere ölçülerini sahnede gösterir. Kolonlar
   turuncu. Başında `≈` olan ölçü metreyle değil fotoğraftan geldi.
 - Alttaki **saat kaydıracı** gündüzü/geceyi değiştirir. Hava kararınca lambalar
@@ -106,6 +107,15 @@ Taşımak için **✏️ Düzenle** (klavyede `E`). Çerçeve sarı olur, altta 
 - Oklar 1, 5 ya da 10 cm kaydırır, basılı tutunca devam eder.
 - **Vazgeç** düzenlemeye başlamadan önceki hale döndürür, **Bitti** kilitler.
 
+### Kapılar
+
+Üç kapı da menteşesinden döner. Önünde eşya varsa ona dayanıp durur, içinden geçmez; eşyayı
+açık kapıya doğru sürüklersen kapıyı da iter. Kaç derece açıldığı ve kaç cm geçiş kaldığı
+eşyanın kartında ve **Görsel > Kapılar** altında yazar. Geçiş 60 cm'nin altına inerse
+çakışma sayılır ve kırmızı olur. Fizik motoru yok: `lib/doors.js` kanadı kapalıdan başlayıp
+ilk değdiği eşyaya kadar çevirir, `engine.js` o açıya küçük bir yayla götürür.
+Kapıların açık ya da kapalı olması yerleşim değişikliği sayılmaz.
+
 ### Menü (sağ üstteki ☰)
 
 | Sekme | Ne yapıyor |
@@ -113,7 +123,7 @@ Taşımak için **✏️ Düzenle** (klavyede `E`). Çerçeve sarı olur, altta 
 | Eşyalar | Ekle, gerçek ölçüsünü cm yaz, duvara uzaklığını yaz, yasla, ortala, döndür, çakışmaları gör |
 | Işıklar | Saat, güneş yönü, her lambanın durumu, parlaklığı ve rengi |
 | Ölçüler | Oda, kolon, pencere, banyo, koridor ölçüleri; hangisi ölçüldü, hangisi fotoğraftan |
-| Görsel | Tavan, duvar kesiti, toz, bloom, gölge kalitesi, ölçü ızgarası |
+| Görsel | Kapılar, tavan, duvar kesiti, toz, bloom, gölge kalitesi, ölçü ızgarası |
 | Stüdyo | **3B model yükle**, fotoğraftan eşya üret |
 | Düzenler | Kaydet, bağlantıyla paylaş, geçişleri gör, hazır düzenler, zip ve yedek |
 
@@ -182,6 +192,8 @@ kütüphanenin tamamıdır.
 - **Bu düzeni indir (.zip)**: tek dosya. İçinde `config.json` + kullanılan modeller ve
   fotoğraflar var; başka bilgisayarda **Dosyadan aç** deyince aynen açılır.
 - **Bütün kayıtlarımı yedekle**: kayıtların hepsi tek zip. Geri almak için yine **Dosyadan aç**.
+- **Plan - 1**: üzerinde çalışılan plan. `#room&plan=plan-1` adresi hep son halini açar;
+  güncellemek için `node tools/plan-from-link.mjs plan-1 "<bağlantı>"` (`src/room/configs/README.md`).
 - **Hazır düzenler**: indirdiğin zip'i `src/room/configs/` klasörüne koy, kod
   değiştirmeye gerek yok, sayfada listelenir. Adı `varsayilan.zip` olursa kaydı
   olmayan biri siteyi ilk açtığında o yüklenir. Yanına aynı adla `.jpg` (küçük resim) ve
@@ -204,10 +216,13 @@ src/room/
   configs/            repodaki hazır düzenler (.zip, .json)
   lib/plan.js         ölçülerden duvar, kolon, kapı koordinatları ve ölçü etiketleri
   lib/fit.js          yapışma, çakışma, boş yer bulma
+  lib/doors.js        kapı nereye kadar açılır, kaç cm geçiş kalır
+  lib/obb.js          döndürülmüş dikdörtgenlerin çakışması ve uzaklığı
   lib/overlay.js      sahnedeki ölçü çizgileri
   lib/passage.js      geçişler: en dar yer ve oraya giden yol
   lib/shell.js        duvar, kapı, pencere, zemin
-  lib/assets*.js      eşya kütüphanesi (ortak parçalar assetKit.js)
+  lib/assets*.js      eşya kütüphanesi (ortak parçalar assetKit.js);
+                      assetsProducts.js: almayı düşündüğümüz gerçek ürünler
   lib/materials.js    malzemeler
   lib/textures.js     kodla çizilen dokular
   lib/lighting.js     güneş, gece, lambalar

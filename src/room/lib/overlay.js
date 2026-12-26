@@ -111,7 +111,8 @@ export function createOverlay(scene) {
   const sets = { out: new THREE.Group(), in: new THREE.Group() }
   const gaps = new THREE.Group()
   const route = new THREE.Group()
-  root.add(sets.out, sets.in, gaps, route)
+  const doors = new THREE.Group()
+  root.add(sets.out, sets.in, gaps, route, doors)
 
   const mats = {
     out: { base: lineMat(0x9fb4c0, true), hot: lineMat(0xffb545, true), strong: lineMat(0xffffff, true) },
@@ -128,6 +129,14 @@ export function createOverlay(scene) {
       toneMapped: false,
       transparent: true,
       opacity: 0.16,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    swingShort: new THREE.MeshBasicMaterial({
+      color: 0xffc46b,
+      toneMapped: false,
+      transparent: true,
+      opacity: 0.3,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
@@ -182,17 +191,30 @@ export function createOverlay(scene) {
       p.renderOrder = 10
       sets.out.add(p)
     })
-    // kapıların açılma alanı, zeminde
-    d.swings.forEach((s) => {
-      // düzlem yatırılınca yerel +y dünyada -z olur
-      const from = s.sx > 0 && s.sz > 0 ? -Math.PI / 2 : Math.PI
-      const g = new THREE.CircleGeometry(s.r, 28, from, Math.PI / 2)
-      const p = new THREE.Mesh(g, mats.swing)
-      p.rotation.x = -Math.PI / 2
-      p.position.set(s.x, 0.007, s.z)
+  }
+
+  // Kapıların gerçekten açılabildiği alan, zeminde. Eşyaya dayanan turuncu olur.
+  function setDoors(list) {
+    disposeGroup(doors)
+    list.forEach(({ spec: s, limit, by }) => {
+      if (limit < 1) return
+      const N = 24
+      const pos = [s.x, 0, s.z]
+      const idx = []
+      for (let i = 0; i <= N; i++) {
+        const a = THREE.MathUtils.degToRad((limit * i) / N)
+        const dir = [0, 1].map((k) => s.shut[k] * Math.cos(a) + s.into[k] * Math.sin(a))
+        pos.push(s.x + dir[0] * s.r, 0, s.z + dir[1] * s.r)
+        if (i) idx.push(0, i, i + 1)
+      }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      g.setIndex(idx)
+      const p = new THREE.Mesh(g, by ? mats.swingShort : mats.swing)
+      p.position.y = 0.007
       p.userData.noRay = true
       p.renderOrder = 2
-      sets.out.add(p)
+      doors.add(p)
     })
   }
 
@@ -263,6 +285,7 @@ export function createOverlay(scene) {
   function update(camera, viewH, outside) {
     sets.out.visible = on && outside
     sets.in.visible = on && !outside
+    doors.visible = sets.out.visible
     const k = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
     // telefonda etiketler küçülür, yoksa üst üste binerler
     const px = (k / viewH) * (camera.aspect * viewH < 560 ? 0.8 : 1)
@@ -292,6 +315,7 @@ export function createOverlay(scene) {
     setPlan,
     setGaps,
     setRoute,
+    setDoors,
     update,
     setVisible: (value) => (on = value),
     hide: (value) => (root.visible = !value),
@@ -300,8 +324,9 @@ export function createOverlay(scene) {
       disposeGroup(sets.in)
       disposeGroup(gaps)
       disposeGroup(route)
+      disposeGroup(doors)
       root.parent?.remove(root)
-      ;[...Object.values(mats.out), ...Object.values(mats.in), mats.fill, mats.swing, mats.gap, mats.gapTight, mats.route].forEach((m) =>
+      ;[...Object.values(mats.out), ...Object.values(mats.in), mats.fill, mats.swing, mats.swingShort, mats.gap, mats.gapTight, mats.route].forEach((m) =>
         m.dispose()
       )
     },

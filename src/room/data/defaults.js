@@ -226,6 +226,7 @@ export const DEFAULT_SETTINGS = {
   showCeiling: false,
   cutaway: true,
   view: 'orbit', // orbit | walk
+  doors: { entryDoor: false, roomDoor: true, bathDoor: true }, // açık mı?
   dust: true,
   grid: false,
   dims: true, // ölçü çizgileri

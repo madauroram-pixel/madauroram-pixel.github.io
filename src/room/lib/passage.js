@@ -5,7 +5,9 @@
 // Kapıdan başlayıp hep en geniş yolu seçerek yayılınca, bir yere giden yolun en
 // dar noktası (darboğaz) ortaya çıkar. Genişlik = o noktadaki uzaklığın iki katı.
 // ---------------------------------------------------------------------------
+import { doorLimit, isLimited, leafBox } from './doors'
 import { SOFT } from './fit'
+import { boxDistance as toBox } from './obb'
 
 const CELL = 0.04
 const REACH = 0.45 // eşyayı kullanmak için durulan şerit
@@ -31,16 +33,6 @@ const GOALS = {
   loungeChair: 'Koltuk',
 }
 
-// Noktanın döndürülmüş dikdörtgene uzaklığı
-function toBox(f, x, z) {
-  const c = Math.cos(f.rot)
-  const s = Math.sin(f.rot)
-  const dx = x - f.cx
-  const dz = z - f.cz
-  const lx = Math.abs(dx * c - dz * s) - f.hx
-  const lz = Math.abs(dx * s + dz * c) - f.hz
-  return Math.hypot(Math.max(lx, 0), Math.max(lz, 0)) || Math.max(lx, lz)
-}
 const box = (r) => ({ cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, hx: (r.x1 - r.x0) / 2, hz: (r.z1 - r.z0) / 2, rot: 0 })
 
 // things: [{ id, name, type, f }]
@@ -55,8 +47,12 @@ export function passages(d, things) {
     (t) => !SOFT.has(t.type) && !MOVABLE.has(t.type) && t.f.y0 < HEAD && t.f.y1 > LOW && t.f.cx > r.x0 && t.f.cx < r.x1 && t.f.cz > r.z0 && t.f.cz < r.z1
   )
   const solids = d.zones.room.solids.map(box)
-  // sonuna kadar açık kapı kanadı
-  solids.push(box({ x0: r.x1 - (door.z1 - door.z0), x1: r.x1, z0: door.z0 - 0.04, z1: door.z0 }))
+  // kapı kanadı: sonuna kadar açık, önünde eşya varsa ona dayanmış
+  const leaf = d.swings.find((s) => s.id === 'roomDoor')
+  const { deg } = doorLimit(leaf, things.filter((t) => !SOFT.has(t.type)))
+  solids.push(
+    isLimited(leaf, deg) ? leafBox(leaf, deg) : box({ x0: r.x1 - (door.z1 - door.z0), x1: r.x1, z0: door.z0 - 0.04, z1: door.z0 })
+  )
   const shapes = [...solids, ...blocks.map((t) => t.f)]
 
   // noktanın en yakın engele uzaklığı

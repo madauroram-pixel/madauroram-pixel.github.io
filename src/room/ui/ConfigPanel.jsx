@@ -17,6 +17,7 @@ import {
   listSaves,
   loadRepoConfig,
   normalizeConfig,
+  planLink,
   renameSave,
   repoConfigs,
   saveConfig,
@@ -160,6 +161,15 @@ export default function ConfigPanel({
       if (how === 'copied') notify('Bağlantı kopyalandı. Açan kişi "' + config.name + '" düzenini odanın içinde görür.')
     })
 
+  // Hazır düzen: kısa adres, düzen güncellense de aynı kalır
+  const sharePlan = (c) =>
+    guard('paylaş', async () => {
+      const url = planLink(c.id)
+      const how = await shareLink('Odamız: ' + c.name, url)
+      if (how === 'copied') notify('"' + c.name + '" bağlantısı kopyalandı. Düzen güncellenince aynı bağlantı yeni halini açar.')
+      else if (!how) window.prompt('Bağlantı', url)
+    })
+
   const snap = () => takeSnapshot(name.trim() || 'Düzen')
   const state = dirty
     ? 'Kaydedilmemiş değişiklik var'
@@ -258,13 +268,18 @@ export default function ConfigPanel({
             </b>
             {c.about && <span>{c.about}</span>}
           </div>
-          <button
-            className="rm-btn small"
-            disabled={!!busy}
-            onClick={() => guard('yükle', async () => apply(await loadRepoConfig(c), { kind: 'repo', id: c.id }))}
-          >
-            Yükle
-          </button>
+          <div className="rm-design-actions">
+            <button
+              className="rm-btn small"
+              disabled={!!busy}
+              onClick={() => guard('yükle', async () => apply(await loadRepoConfig(c), { kind: 'repo', id: c.id }))}
+            >
+              Yükle
+            </button>
+            <button className="rm-btn small" disabled={!!busy} title="Kısa bağlantısını paylaş" aria-label={c.name + ' bağlantısını paylaş'} onClick={() => sharePlan(c)}>
+              🔗
+            </button>
+          </div>
         </div>
       ))}
 

@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { useEffect, useMemo, useState } from 'react'
 import { ASSETS, ASSET_LIST } from '../lib/assets'
+import { doorSentence } from '../lib/doors'
 import { conflictText } from '../lib/fit'
 import { PHOTO_BASED } from '../lib/plan'
 import { DEFAULT_PLAN } from '../data/defaults'
@@ -412,6 +413,20 @@ function PlaceEditor({ item, info, onMove }) {
   )
 }
 
+// Gerçek ürünse: üreticinin notu ve ürün sayfası
+function ProductNote({ type }) {
+  const { url, note } = ASSETS[type] || {}
+  if (!url) return null
+  return (
+    <p className="rm-note small">
+      {note}{' '}
+      <a href={url} target="_blank" rel="noreferrer">
+        Ürün sayfası ↗
+      </a>
+    </p>
+  )
+}
+
 // ------------------------------------------------------------------ EŞYALAR
 const ZONE_LABEL = { corridor: 'Koridor', room: 'Oda', bath: 'Banyo', any: 'Diğer' }
 
@@ -471,6 +486,12 @@ export function ItemsPanel({
               ⚠ {conflictText(c)}
             </p>
           ))}
+          {here?.doors.map((n) => (
+            <p key={n.to} className="rm-foot">
+              🚪 {conflictText({ kind: 'door', ...n })}
+            </p>
+          ))}
+          <ProductNote type={sel.type} />
           {here?.sides.map((s) => (
             <div key={s.side} className="rm-fact">
               <span>{s.to}</span>
@@ -500,6 +521,12 @@ export function ItemsPanel({
               ⚠ {conflictText(c)}
             </p>
           ))}
+          {here?.doors.map((n) => (
+            <p key={n.to} className="rm-foot">
+              🚪 {conflictText({ kind: 'door', ...n })}
+            </p>
+          ))}
+          <ProductNote type={sel.type} />
           {here?.conflicts.length > 3 && (
             <p className="rm-foot">ve {here.conflicts.length - 3} eşyayla daha çakışıyor</p>
           )}
@@ -743,7 +770,7 @@ export function LightsPanel({ items, settings, patchSettings, onUpdate, onSelect
 }
 
 // ------------------------------------------------------------------- GÖRSEL
-export function LookPanel({ settings, patchSettings, plan, patchPlan, onLookUp }) {
+export function LookPanel({ settings, patchSettings, plan, patchPlan, doors, onDoor, onLookUp }) {
   const fin = plan.finish
   const setFin = (p) => patchPlan({ finish: { ...fin, ...p } })
   const palette = [
@@ -795,6 +822,14 @@ export function LookPanel({ settings, patchSettings, plan, patchPlan, onLookUp }
         onChange={(v) => setFin({ roomDoor: v ? '#f1ece3' : '' })}
       />
       {fin.roomDoor && color('Kapı rengi', 'roomDoor')}
+      <h4>Kapılar</h4>
+      <p className="rm-note small">Sahnede kapıya dokununca da açılıp kapanır. Önünde eşya varsa ona dayanıp durur.</p>
+      {doors.map((d) => (
+        <div key={d.id}>
+          <Switch label={d.label + ' açık'} checked={!!settings.doors[d.id]} onChange={() => onDoor(d.id)} />
+          {d.by && <p className="rm-foot">{doorSentence(d)}</p>}
+        </div>
+      ))}
       <h4>Görünüm</h4>
       <Switch label="Ölçü çizgileri ve kolon etiketleri" checked={settings.dims !== false} onChange={(v) => patchSettings({ dims: v })} />
       <Switch label="Taşırken duvara ve eşyaya yapış" checked={settings.snap !== false} onChange={(v) => patchSettings({ snap: v })} />

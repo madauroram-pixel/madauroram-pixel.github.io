@@ -13,7 +13,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 
 import { applyFinish, disposeMaterials, makeMaterials } from './materials'
 import { buildShell, derive } from './shell'
-import { anchorShift, clearances, conflicts, constrain, findSpot, footprint, restsOn } from './fit'
+import { SOFT, anchorShift, clearances, conflicts, constrain, doorNotes, findSpot, footprint, restsOn } from './fit'
+import { DOOR_MIN, doorClear, doorLimit, isLimited, leafBox } from './doors'
+import { boxDistance } from './obb'
 import { zoneAt } from './plan'
 import { passages, widthText } from './passage'
 import { createOverlay } from './overlay'
@@ -23,8 +25,11 @@ import { createLighting } from './lighting'
 
 const isTouch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
 const EYE = 1.62
-const TAP_MS = 500 // bundan uzun basış dokunma sayılmaz
+const TAP_MS = 500 // bundan uzun basış dokunma sayılmaz (parmağın kendi zamanı: kare gecikse de değişmez)
 const tapSlop = (ev) => (ev.pointerType === 'mouse' ? 4 : 10) // titreyen parmak payı (piksel)
+
+const DOOR_REACH = 2.6 // yürürken kapıya bu kadar yakından dokunulur
+const BODY = 0.16 // yürüyenin yarıçapı
 
 const ACTIVE_MS = 450 // son değişiklikten sonra tam hızda kalma süresi
 const IDLE_DUST_MS = 66 // toz süzülürken duran kamerada ~15 kare
@@ -50,6 +55,7 @@ export class RoomEngine {
     this.editing = false
     this.touches = new Set()
     this.blockers = []
+    this.doors = []
     this.move = { f: 0, s: 0 }
     this.flyTo = null
     this.yaw = 0
@@ -269,6 +275,7 @@ export class RoomEngine {
     this.grid.position.x = (r.x0 + r.x1) / 2
     this.grid.position.z = (r.z0 + r.z1) / 2
     this.overlay.setPlan(plan, this.derived)
+    this._hangDoors()
     this.entries.forEach((e, id) => {
       const it = this.items.find((i) => i.id === id)
       if (it?.light) e.lamp = this.lighting.addLamp(it, e.group)
@@ -342,10 +349,111 @@ export class RoomEngine {
     })
     this.entries.forEach((e) => this._syncContact(e))
     this._rebuildBlockers()
+    this._limitDoors()
     this._syncSelection()
     this.lighting.markShadows()
     this.reflectionDirty = true
     this.invalidate()
+  }
+
+  // --------------------------------------------------------------- kapılar
+  // Kanatlar duvarlarla birlikte yeniden kurulur; açıları olduğu gibi kalır.
+  _hangDoors() {
+    const was = new Map(this.doors.map((d) => [d.id, d.deg]))
+    this.doors = this.shell.doors.map((leaf) => {
+      const id = leaf.userData.door
+      const spec = this.derived.swings.find((s) => s.id === id)
+      return { id, leaf, spec, deg: was.get(id) ?? null, vel: 0, limit: spec.max, by: null }
+    })
+    this._limitDoors()
+  }
+
+  // Eşyalar kapıya ne kadar yer bırakıyor? Açık kapıya itilen eşya kanadı da iter.
+  _limitDoors() {
+    if (!this.doors.length) return
+    const things = this._others(null).filter((o) => !SOFT.has(o.type))
+    this.doors.forEach((d) => {
+      const { deg, by } = doorLimit(d.spec, things)
+      d.limit = deg
+      d.by = by
+      if (d.deg === null && this.settings) d.deg = this._doorTarget(d)
+      if (d.deg > deg) {
+        d.deg = deg
+        d.vel = 0
+      }
+      this._poseDoor(d)
+    })
+    const key = this.doors.map((d) => [d.id, d.limit.toFixed(1), d.by?.name, d.spec.x, d.spec.z, d.spec.r].join()).join('|')
+    if (key === this._doorKey) return
+    this._doorKey = key
+    this.overlay.setDoors(this.doors)
+    this.cb.onDoors?.(this.doorStates())
+  }
+
+  doorStates() {
+    return this.doors.map((d) => ({
+      id: d.id,
+      label: d.spec.label,
+      limit: d.limit,
+      clear: doorClear(d.spec, d.limit),
+      by: isLimited(d.spec, d.limit) ? d.by : null,
+    }))
+  }
+
+  _doorTarget(d) {
+    return this.settings?.doors?.[d.id] ? d.limit : 0
+  }
+
+  _poseDoor(d) {
+    d.leaf.rotation.y = THREE.MathUtils.degToRad(d.deg) * d.leaf.userData.turn
+  }
+
+  // Hafif bir yay: açılır, dayanınca ufacık geri teper. Yürüyenin içinden geçmez.
+  _stepDoors(dt) {
+    let moving = false
+    this.doors.forEach((d) => {
+      const target = this._doorTarget(d)
+      if (Math.abs(target - d.deg) < 0.05 && Math.abs(d.vel) < 1) {
+        if (d.deg !== target || d.vel) {
+          d.deg = target
+          d.vel = 0
+          this._poseDoor(d)
+          this.reflectionDirty = true
+        }
+        return
+      }
+      moving = true
+      const n = Math.ceil(dt / 0.016)
+      for (let i = 0; i < n; i++) {
+        d.vel += ((target - d.deg) * 34 - d.vel * 9.5) * (dt / n)
+        let next = d.deg + (d.vel * dt) / n
+        if (next > d.limit || next < 0) {
+          next = Math.min(d.limit, Math.max(0, next))
+          d.vel *= -0.22
+        }
+        if (this._walking() && this._doorGap(d, next) < BODY && this._doorGap(d, next) < this._doorGap(d, d.deg)) {
+          d.vel = 0
+          break
+        }
+        d.deg = next
+      }
+      this._poseDoor(d)
+    })
+    if (moving) {
+      this.lighting.markShadows()
+      this.invalidate()
+    }
+  }
+
+  _doorGap(d, deg, x = this.walkPos.x, z = this.walkPos.z) {
+    return boxDistance(leafBox(d.spec, deg), x, z)
+  }
+
+  // Dokunulan yerde kapı varsa aç / kapat
+  _tapDoor(hit) {
+    if (!hit?.doorId || (this._walking() && hit.point.distanceTo(this.camera.position) > DOOR_REACH)) return false
+    this.cb.onDoor?.(hit.doorId)
+    return true
   }
 
   // ------------------------------------------------------- ayak izi, boşluk
@@ -410,6 +518,7 @@ export class RoomEngine {
       zone: c.zone,
       sides: c.sides,
       conflicts: conflicts({ f, type: it.type }, this.derived, others),
+      doors: doorNotes({ f, type: it.type }, this.derived).filter((n) => n.clear >= DOOR_MIN),
     }
   }
 
@@ -594,6 +703,7 @@ export class RoomEngine {
       this._syncContact(e)
     })
     this._rebuildBlockers()
+    this._limitDoors()
     this._syncSelection()
     this.lighting?.markShadows()
     this.invalidate()
@@ -602,6 +712,7 @@ export class RoomEngine {
   setSettings(s) {
     const prev = this.settings
     this.settings = s
+    if (!prev) this._limitDoors() // ilk açılışta kapılar kendi halinde dursun, açılarak başlamasın
     this.renderer.toneMappingExposure = s.exposure
     this.grid.visible = !!s.grid
     this.overlay.setVisible(s.dims !== false && s.view !== 'walk')
@@ -645,6 +756,7 @@ export class RoomEngine {
         e.group.position.copy(p)
         this._syncContact(e)
       })
+      this._limitDoors()
       this.lighting.markShadows()
       this._syncSelection()
     }
@@ -808,7 +920,7 @@ export class RoomEngine {
         // Bakan parmak tektir: ikinci parmak kamerayı kendine çekip zıplatmasın.
         // isPrimary = ekranda başka parmak yok, yani eskisi çoktan kalkmış.
         if (this.lookDrag && !ev.isPrimary) return
-        this.lookDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }
+        this.lookDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, from: [ev.clientX, ev.clientY], t: ev.timeStamp }
         return
       }
       this.touches.add(ev.pointerId)
@@ -818,7 +930,7 @@ export class RoomEngine {
         this.downPos = null
         return
       }
-      this.downPos = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now() }
+      this.downPos = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: ev.timeStamp }
       if (!this.editing || ev.button !== 0) return
       const hit = this._pick(ev)
       // Dokunmatikte yalnızca seçili eşya sürüklenir; başka yere değen parmak
@@ -892,6 +1004,7 @@ export class RoomEngine {
       this.dragging.moved = true
       this.lighting.markShadows()
       this._syncContact(e)
+      this._limitDoors()
       this._syncSelection()
       this.invalidate()
     }
@@ -904,7 +1017,13 @@ export class RoomEngine {
     }
     this.onUp = (ev) => {
       this.touches.delete(ev.pointerId)
-      if (this.lookDrag?.id === ev.pointerId) this.lookDrag = null
+      if (this.lookDrag?.id === ev.pointerId) {
+        const { from, t } = this.lookDrag
+        this.lookDrag = null
+        const still = Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) < tapSlop(ev)
+        // yürürken kısa dokunuş: kapıyı aç / kapat (fare kilitliyken ekranın ortası)
+        this.doorTapped = still && ev.timeStamp - t < TAP_MS && this._tapDoor(this._pick(ev, this.pointerLocked))
+      }
       // başka bir parmak (düğmeye basan gibi) süren işi bitirmesin
       if (this.downPos?.id !== ev.pointerId) return
       if (this.dragging) {
@@ -917,10 +1036,11 @@ export class RoomEngine {
         this.controls.enabled = !this._walking()
       } else if (!this._walking()) {
         const moved = Math.hypot(ev.clientX - this.downPos.x, ev.clientY - this.downPos.y)
-        const quick = performance.now() - this.downPos.t < TAP_MS
+        const quick = ev.timeStamp - this.downPos.t < TAP_MS
         if (quick && moved < tapSlop(ev) && ev.target === c && ev.button === 0) {
-          const id = this._pick(ev)?.itemId || null
-          if (id !== this.selectedId) this.select(id)
+          const hit = this._pick(ev)
+          const id = hit?.itemId || null
+          if (!this._tapDoor(hit) && id !== this.selectedId) this.select(id)
         }
       }
       this.downPos = null
@@ -957,6 +1077,9 @@ export class RoomEngine {
       this.cb.onLockChange?.(this.pointerLocked)
     }
     this.onCanvasClick = () => {
+      const tapped = this.doorTapped
+      this.doorTapped = false
+      if (tapped) return
       if (this._walking() && !isTouch && !this.pointerLocked && !this.lockFailed) {
         Promise.resolve(c.requestPointerLock?.()).catch(() => {
           // gömülü pencerelerde olmayabilir; sürükleyerek bakma devreye girer
@@ -981,9 +1104,11 @@ export class RoomEngine {
     this.pointer.y = -((ev.clientY - r.top) / r.height) * 2 + 1
   }
 
-  _pick(ev) {
-    this._toNDC(ev)
+  _pick(ev, centre = false) {
+    if (centre) this.pointer.set(0, 0)
+    else this._toNDC(ev)
     this.raycaster.setFromCamera(this.pointer, this.camera)
+    this.raycaster.near = this.camera.near // çizilmeyecek kadar yakındaki yüzeye dokunulmaz
     const hits = this.raycaster.intersectObjects([this.itemRoot, this.shell.group], true)
     for (const h of hits) {
       if (h.object.userData.noRay) continue
@@ -991,8 +1116,8 @@ export class RoomEngine {
       for (let o = h.object; o; o = o.parent) if (!o.visible) visible = false
       if (!visible) continue
       let o = h.object
-      while (o && !o.userData.itemId && o !== this.scene) o = o.parent
-      return { itemId: o?.userData?.itemId || null, point: h.point, object: h.object }
+      while (o && !o.userData.itemId && !o.userData.door && o !== this.scene) o = o.parent
+      return { itemId: o?.userData.itemId || null, doorId: o?.userData.door || null, point: h.point, object: h.object }
     }
     return null
   }
@@ -1033,6 +1158,14 @@ export class RoomEngine {
     )
   }
 
+  // Kapı kanadının içinden yürünmez; dibinde kalan uzaklaşabilir
+  _pastDoors(x, z) {
+    return this.doors.every((d) => {
+      const gap = this._doorGap(d, d.deg, x, z)
+      return gap > BODY || gap >= this._doorGap(d, d.deg)
+    })
+  }
+
   // ------------------------------------------------------------------ loop
   _stepWalk(dt) {
     const speed = 2.0 * dt
@@ -1045,8 +1178,8 @@ export class RoomEngine {
       dir.multiplyScalar(speed)
       const nx = this.walkPos.x + dir.x
       const nz = this.walkPos.z + dir.z
-      if (this._canStand(nx, this.walkPos.z)) this.walkPos.x = nx
-      if (this._canStand(this.walkPos.x, nz)) this.walkPos.z = nz
+      if (this._canStand(nx, this.walkPos.z) && this._pastDoors(nx, this.walkPos.z)) this.walkPos.x = nx
+      if (this._canStand(this.walkPos.x, nz) && this._pastDoors(this.walkPos.x, nz)) this.walkPos.z = nz
     }
     this.camera.position.lerp(this.walkPos, Math.min(1, dt * 14))
     this.camera.lookAt(
@@ -1118,6 +1251,7 @@ export class RoomEngine {
       if (f.t >= 1) this.flyTo = null
     }
 
+    this._stepDoors(Math.min(0.25, dt)) // yavaş telefonda da aynı hızda dönsün
     if (s.view === 'walk') this._stepWalk(Math.min(0.05, dt))
     else this._updateControls()
 

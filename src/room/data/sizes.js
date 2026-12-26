@@ -116,6 +116,14 @@ export const SIZES = {
   },
   vanitySink: { fields: box(0.98, 0.85, 0.64), presets: wide(60, 80, 100) },
   mirrorCabinet: { fields: [W(0.4, 1.3, 1.01), H(0.4, 0.9, 0.64)] },
+  waterHeater: {
+    fields: [H(0.5, 0.9, 0.68)],
+    presets: [
+      ['50 L', { h: 0.555 }],
+      ['65 L', { h: 0.68 }],
+      ['80 L', { h: 0.805 }],
+    ],
+  },
   towelRadiator: { fields: [W(0.3, 0.8, 0.5), H(0.5, 1.6, 0.9)] },
 }
 

@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import * as T from './textures'
 import { buildAsset } from './assets'
+import { LEAF_GAP, LEAF_T } from './doors'
 import { mergeGeometries, mergeGroup, scaleUV } from './merge'
 import { derive, outlines } from './plan'
 
@@ -313,18 +314,23 @@ function buildWall(opts, M, out) {
   })
   addSlab(cursor, len, 0, h)
 
+  const leaves = []
   sorted.forEach((o) => {
-    if (o.type === 'door') addDoorway(g, o, t, M, out)
+    if (o.type === 'door') leaves.push(addDoorway(g, o, t, M))
     if (o.type === 'window') addWindow(g, o, t, M, out)
   })
 
   mergeGroup(g)
+  // kanatlar dönüyor: duvarın geometrisine karışmaz ama onunla birlikte gizlenir
+  leaves.forEach((leaf) => g.add(leaf))
+  out.doors.push(...leaves)
   out.group.add(g)
   return g
 }
 
 // --------------------------------------------------------------- door frame
-function addDoorway(parent, o, t, M, out) {
+// Kasayı duvara ekler, kanadı ayrı döndürür (açısını motor verir)
+function addDoorway(parent, o, t, M) {
   const frameW = 0.04
   const casing = o.casing ?? 0.075
   const cw = o.w
@@ -362,13 +368,11 @@ function addDoorway(parent, o, t, M, out) {
   thr.position.set(o.at, 0.006, 0)
   parent.add(thr)
 
-  if (o.door === false) return
-
   // ---- the leaf ----
   const leaf = new THREE.Group()
-  const lw = cw - 0.01
+  const lw = cw - LEAF_GAP
   const lh = ch - 0.015
-  const lt = 0.042
+  const lt = LEAF_T
   const slab = boxMesh(lw, lh, lt, matFrame, true, true)
   slab.position.set(lw / 2, lh / 2, 0)
   leaf.add(slab)
@@ -432,12 +436,22 @@ function addDoorway(parent, o, t, M, out) {
   leaf.add(lever2)
 
   const hingeRight = o.hinge === 'right'
-  leaf.position.set(hingeRight ? o.at + cw / 2 : o.at - cw / 2, 0.012, 0)
-  if (hingeRight) leaf.scale.x = -1
-  leaf.rotation.y = THREE.MathUtils.degToRad(o.open ?? 70) * (hingeRight ? -1 : 1) * (o.flip ? -1 : 1)
+  const turn = (hingeRight ? -1 : 1) * (o.flip ? -1 : 1)
+  const side = hingeRight ? turn : -turn // açıldığı yüz: +1 A yüzü, -1 B yüzü
+  // menteşe pimleri açıldığı yüzde görünür
+  ;[0.16, 0.5, 0.84].forEach((f) => {
+    const pin = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 8), M.alu, false, false)
+    pin.position.set(0, lh * f, side * (lt / 2 + 0.004))
+    leaf.add(pin)
+  })
+  // dönme ekseni kanadın köşesi: kapalıyken yüzle bir hizada, açılınca boşluğun içinde kalır
+  leaf.children.forEach((m) => (m.position.z -= (side * lt) / 2))
   mergeGroup(leaf)
-  parent.add(leaf)
-  out.doors.push(leaf)
+  leaf.position.set(hingeRight ? o.at + cw / 2 : o.at - cw / 2, 0.012, (side * t) / 2)
+  if (hingeRight) leaf.scale.x = -1
+  leaf.userData.door = o.id
+  leaf.userData.turn = turn
+  return leaf
 }
 
 // ------------------------------------------------------------------- window
@@ -592,8 +606,8 @@ export function buildShell(plan, M) {
         bottom: 0,
         top: plan.entryDoor.h,
         type: 'door',
-        open: 0,
-        hinge: 'left', // kapalı durur; yürürken sağ taraftan menteşeli, içeri açılır
+        id: 'entryDoor',
+        hinge: 'left', // yürürken sağ taraftan menteşeli, içeri açılır
         flip: true,
         glass: 0.2,
         casing: 0.07,
@@ -618,7 +632,7 @@ export function buildShell(plan, M) {
         bottom: 0,
         top: plan.roomDoor.h,
         type: 'door',
-        open: 84,
+        id: 'roomDoor',
         hinge: 'right', // menteşe yatak tarafında, odaya doğru açılır
         glass: 0.2,
         frameMat: fin.roomDoor ? M.doorPainted : null,
@@ -661,7 +675,7 @@ export function buildShell(plan, M) {
         bottom: 0,
         top: plan.bathDoor.h,
         type: 'door',
-        open: 88,
+        id: 'bathDoor',
         hinge: 'left', // yürürken sağdan menteşeli, desenli duvara yaslanır
         flip: true,
         glass: 0.2,

@@ -2,12 +2,14 @@
 // Yerleştirme: bir eşya duvara, kolona ve diğer eşyalara göre nerede duruyor?
 //  - constrain : taşırken duvarın ya da kolonun içine girmesin, yakınsa yapışsın
 //  - clearances: dört yöndeki ilk engele kadar kalan boşluk
-//  - conflicts : iç içe geçen eşyalar ve kapının açılmasını engelleyenler
+//  - conflicts : iç içe geçen eşyalar ve kapıyı geçilmez hale getirenler
 //
 // Ayak izi (footprint): { x0,x1,z0,z1,y0,y1 } dünya kutusu + { cx,cz,hx,hz,rot }
 // döndürülmüş dikdörtgen. Kutu duvar mesafesi için tam doğru, çakışma kontrolü
 // ise döndürülmüş dikdörtgenle yapılır.
 // ---------------------------------------------------------------------------
+import { DOOR_MIN, doorClear, doorLimit, doorText, isLimited } from './doors'
+import { obbDepth } from './obb'
 import { zoneAt } from './plan'
 
 // Zemine serilen, duvara yapışık ya da kumaş olanlar engel sayılmaz
@@ -48,6 +50,7 @@ export const WALL_HUNG = new Set([
   'planBoard',
   'jewelryBoard',
   'towelRadiator',
+  'waterHeater',
 ])
 // Ölçüye yapılıp kolonu içine alan parçalar
 const WRAPS = new Set(['headboardPanel'])
@@ -241,28 +244,21 @@ export function clearances(f, d, others) {
   }
 }
 
-// Döndürülmüş iki dikdörtgen ne kadar iç içe? (0 = değmiyor)
-function obbDepth(a, b) {
-  const axes = []
-  ;[a.rot, b.rot].forEach((t) => {
-    axes.push([Math.cos(t), -Math.sin(t)], [Math.sin(t), Math.cos(t)])
-  })
-  const ext = (o, [ux, uz]) => {
-    const c = Math.cos(o.rot)
-    const s = Math.sin(o.rot)
-    return o.hx * Math.abs(c * ux - s * uz) + o.hz * Math.abs(s * ux + c * uz)
-  }
-  let min = Infinity
-  axes.forEach((u) => {
-    const dist = Math.abs((b.cx - a.cx) * u[0] + (b.cz - a.cz) * u[1])
-    min = Math.min(min, ext(a, u) + ext(b, u) - dist)
-  })
-  return Math.max(0, min)
-}
-
 const TOL = 0.015
 
-export function conflicts(self, d, others) {
+// Bu eşyanın önünü kestiği kapılar: ne kadar açılıyor, kaç cm geçiş kalıyor?
+export function doorNotes({ f, type }, d) {
+  if (SOFT.has(type)) return []
+  return d.swings
+    .map((s) => {
+      const { deg } = doorLimit(s, [{ f }])
+      return isLimited(s, deg) ? { to: s.label, deg, clear: doorClear(s, deg), depth: 1 - deg / s.max } : null
+    })
+    .filter(Boolean)
+}
+
+// strict: kapıya hiç değmesin (yeni eşyaya yer ararken)
+export function conflicts(self, d, others, strict = false) {
   const { f, type } = self
   if (SOFT.has(type)) return []
   const list = []
@@ -275,7 +271,8 @@ export function conflicts(self, d, others) {
   const r = zone.rect
   const out = Math.max(r.x0 - f.x0, f.x1 - r.x1, r.z0 - f.z0, f.z1 - r.z1)
   if (out > TOL) list.push({ kind: 'wall', to: 'Duvar', depth: out })
-  if (f.y1 > d.H + TOL) list.push({ kind: 'ceiling', to: 'Tavan', depth: f.y1 - d.H })
+  const H = zone.name === 'bath' ? d.bathH : d.H // banyonun asma tavanı alçak
+  if (f.y1 > H + TOL) list.push({ kind: 'ceiling', to: 'Tavan', depth: f.y1 - H })
   // pencere duvarında öne çıkan perdelik: yüksek eşya altından geçemiyor
   const px = d.room.x0 + (d.pelmet || 0)
   if (d.pelmet > 0.03 && zone.name === 'room' && f.y1 > d.crownY + TOL && f.x0 < px - 0.02 && f.x1 > px + 0.005) {
@@ -293,18 +290,8 @@ export function conflicts(self, d, others) {
     const depth = obbDepth(f, o.f)
     if (depth > TOL) list.push({ kind: 'item', id: o.id, to: o.name, depth })
   })
-  // kapı kanadının süpürdüğü alan
-  if (f.y0 < 1.95 && f.y1 > 0.03) {
-    d.swings.forEach((s) => {
-      const qx = s.sx > 0 ? [s.x, s.x + s.r] : [s.x - s.r, s.x]
-      const qz = s.sz > 0 ? [s.z, s.z + s.r] : [s.z - s.r, s.z]
-      if (over(f.x0, f.x1, ...qx) <= TOL || over(f.z0, f.z1, ...qz) <= TOL) return
-      const nx = Math.min(Math.max(s.x, f.x0), f.x1)
-      const nz = Math.min(Math.max(s.z, f.z0), f.z1)
-      const depth = s.r - Math.hypot(nx - s.x, nz - s.z)
-      if (depth > TOL) list.push({ kind: 'door', to: s.label, depth })
-    })
-  }
+  // kapıyı sıkıştırıyor mu? Biraz dayanması sorun değil, geçiş kalıyorsa (doorNotes)
+  doorNotes(self, d).forEach((n) => (strict || n.clear < DOOR_MIN) && list.push({ kind: 'door', ...n }))
   // önce duvar, tavan, kapı; sonra en çok iç içe geçen eşya
   const rank = (c) => (c.kind === 'item' ? 0 : 10) + c.depth
   return list.sort((a, b) => rank(b) - rank(a))
@@ -340,7 +327,7 @@ export function conflictText(c) {
   if (c.kind === 'wall') return 'Duvardan ' + n + ' taşıyor'
   if (c.kind === 'ceiling') return 'Tavana sığmıyor, ' + n + ' fazla'
   if (c.kind === 'pelmet') return 'Perdeliğe çarpıyor, ' + n + ' yüksek'
-  if (c.kind === 'door') return c.to + ' açılırken çarpar (' + n + ')'
+  if (c.kind === 'door') return c.to + ' ' + doorText(c.deg, c.clear)
   return c.to + ' ile ' + n + ' iç içe'
 }
 
@@ -383,6 +370,6 @@ export function findSpot(at, type, want, d, others) {
     })
   }
   spots.sort((a, b) => a.far - b.far)
-  const free = spots.find((s) => !conflicts({ f: s.f, type }, d, others).length)
+  const free = spots.find((s) => !conflicts({ f: s.f, type }, d, others, true).length)
   return free ? { x: free.x, z: free.z, rot: free.rot } : null
 }

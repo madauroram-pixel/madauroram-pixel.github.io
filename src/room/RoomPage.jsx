@@ -10,9 +10,11 @@ import { ASSETS } from './lib/assets'
 import {
   autoBackup,
   configFromLink,
+  fingerprint,
   isConfigFile,
   importConfigFile,
   linkCode,
+  linkedPlan,
   loadRepoConfig,
   missingAssets,
   normalizePlan,
@@ -20,6 +22,7 @@ import {
   restoreBackup,
   snapshot,
 } from './lib/configs'
+import { doorSentence } from './lib/doors'
 import { conflictText } from './lib/fit'
 import { importModelFiles } from './lib/modelLoader'
 import {
@@ -85,6 +88,7 @@ export default function RoomPage({ onOpenMonths }) {
   const [info, setInfo] = useState(null) // seçili eşyanın yeri, boşlukları, sorunları
   const [issues, setIssues] = useState([])
   const [report, setReport] = useState(null)
+  const [doors, setDoors] = useState([]) // kapılar ne kadar açılabiliyor
   const [undoable, setUndoable] = useState(false)
   // Kilit: düzenleme açılmadan hiçbir eşya yerinden oynamaz
   const [editing, setEditing] = useState(false)
@@ -169,6 +173,16 @@ export default function RoomPage({ onOpenMonths }) {
   const patchSettings = useCallback(
     (s) => patch((l) => ({ ...l, settings: { ...l.settings, ...s } })),
     [patch]
+  )
+  // Kapıyı aç / kapat; önü kapalıysa ne kadar açıldığını söyle
+  const toggleDoor = useCallback(
+    (id) => {
+      const now = latest.current.settings.doors
+      patchSettings({ doors: { ...now, [id]: !now[id] } })
+      const d = !now[id] && engineRef.current?.doorStates().find((x) => x.id === id)
+      if (d?.by) notify(doorSentence(d))
+    },
+    [notify, patchSettings]
   )
   const updateItem = useCallback(
     (id, p) =>
@@ -456,6 +470,8 @@ export default function RoomPage({ onOpenMonths }) {
       onMoved: moveItem,
       onRotate: rotateItem,
       onInfo: setInfo,
+      onDoor: toggleDoor,
+      onDoors: setDoors,
       onLockChange: setLocked,
       onLocked: () => notify('Eşyalar kilitli, yerlerinden oynamaz.', false, { label: 'Düzenlemeyi aç', run: startEdit }),
     })
@@ -576,14 +592,31 @@ export default function RoomPage({ onOpenMonths }) {
   // Adreste paylaşılan bir düzen varsa o açılır.
   const autoLoaded = useRef(hasAutosave())
   useEffect(() => {
+    const openRepo = (entry) => loadRepoConfig(entry).then((cfg) => applyConfig(cfg, { kind: 'repo', id: entry.id })).catch((e) => notify(e.message, true))
     const openLink = () => {
-      const code = linkCode(window.location.hash)
-      if (!code) return false
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#room')
-      configFromLink(code)
-        .then((cfg) => applyConfig(cfg, { kind: 'link' }))
-        .catch((e) => notify(e.message, true))
+      const { hash, pathname, search } = window.location
+      const code = linkCode(hash)
+      const planned = linkedPlan(hash)
+      if (!code && !planned) return false
+      window.history.replaceState(null, '', pathname + search + '#room')
+      if (planned?.missing) notify('"' + planned.missing + '" adında bir düzen yok.', true)
+      else if (planned) openRepo(planned)
+      else {
+        configFromLink(code)
+          .then((cfg) => applyConfig(cfg, { kind: 'link' }))
+          .catch((e) => notify(e.message, true))
+      }
       return true
+    }
+    // Ekrandaki hazır düzenin yayında daha yeni hali varsa: dokunulmamışsa yenile, değiştirilmişse sor
+    const refreshRepo = async () => {
+      const l = latest.current
+      const entry = l.source?.kind === 'repo' && repoConfigs.find((c) => c.id === l.source.id)
+      if (!entry) return
+      const cfg = await loadRepoConfig(entry).catch(() => null)
+      if (!cfg || fingerprint(cfg) === l.source.print || latest.current.source !== l.source) return
+      if (!isDirty(latest.current)) await applyConfig(cfg, { kind: 'repo', id: entry.id })
+      else notify('"' + cfg.name + '" güncellenmiş. Ekrandaki senin değiştirdiğin hali.', false, { label: 'Yenisini aç', run: () => openRepo(entry) })
     }
     window.addEventListener('hashchange', openLink)
     const off = () => window.removeEventListener('hashchange', openLink)
@@ -591,10 +624,13 @@ export default function RoomPage({ onOpenMonths }) {
       autoLoaded.current = true
       return off
     }
-    if (autoLoaded.current) return off
+    if (autoLoaded.current) {
+      refreshRepo()
+      return off
+    }
     autoLoaded.current = true
     const def = repoConfigs.find((c) => c.isDefault)
-    if (def) loadRepoConfig(def).then((cfg) => applyConfig(cfg, { kind: 'repo', id: def.id })).catch((e) => notify(e.message, true))
+    if (def) openRepo(def)
     return off
   }, [applyConfig, notify])
 
@@ -812,8 +848,8 @@ export default function RoomPage({ onOpenMonths }) {
             {locked
               ? 'Fare ile bak · W A S D ile yürü · ESC ile fareyi bırak'
               : COARSE
-                ? 'Çubukla yürü, öteki parmağınla etrafa bak'
-                : 'Sürükleyerek ya da tıklayıp fareyle bak · W A S D ile yürü'}
+                ? 'Çubukla yürü, öteki parmağınla bak, kapıya dokun'
+                : 'Sürükleyerek ya da tıklayıp fareyle bak · W A S D ile yürü · kapıya tıkla'}
           </div>
           <WalkStick onMove={(f, s) => engineRef.current?.setMove(f, s)} />
           <button className="rm-chip room-walk-exit" onClick={() => patchSettings({ view: 'orbit' })}>
@@ -894,6 +930,8 @@ export default function RoomPage({ onOpenMonths }) {
                   patchSettings={patchSettings}
                   plan={plan}
                   patchPlan={patchPlan}
+                  doors={doors}
+                  onDoor={toggleDoor}
                   onLookUp={walk ? null : () => engineRef.current?.focus('ceiling')}
                 />
               )}
@@ -940,7 +978,11 @@ export default function RoomPage({ onOpenMonths }) {
             {info?.id === selected.id && (
               <span>
                 {Math.round(info.size.w * 100)} × {Math.round(info.size.d * 100)} cm
-                {info.conflicts[0] ? ' · ⚠ ' + conflictText(info.conflicts[0]) : ''}
+                {info.conflicts[0]
+                  ? ' · ⚠ ' + conflictText(info.conflicts[0])
+                  : info.doors[0]
+                    ? ' · ' + conflictText({ kind: 'door', ...info.doors[0] })
+                    : ''}
               </span>
             )}
           </div>

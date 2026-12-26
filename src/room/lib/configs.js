@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Düzenler (konfigürasyonlar).
 //
-// Üç yer var:
+// Dört yer var:
 //   1) Tarayıcı kayıtları : isimli düzenler, sadece bu tarayıcıda.
 //   2) Dosya              : .zip dışa/içe aktarma. Zip'in içinde her şey var:
 //                           config.json + kullanılan modeller ve fotoğraflar.
@@ -10,6 +10,7 @@
 //                           Adı "varsayilan.zip" olan, ilk açılışta yüklenir.
 //   4) Bağlantı           : fotoğraf/model içermeyen düzen adresin içine sığar;
 //                           açan kişiye yüklenir, sunucuya bir şey gitmez.
+//                           Hazır düzenin kısa adresi #room&plan=<dosya adı>.
 //
 // Zip yapısı:
 //   config.json
@@ -585,7 +586,15 @@ export const repoConfigs = Object.entries(repoFiles)
       isDefault: stem.toLowerCase() === 'varsayilan',
     }
   })
-  .sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+  // üzerinde çalıştığımız planlar (plan-1, plan-2...) en üstte
+  .sort((a, b) => b.id.startsWith('plan-') - a.id.startsWith('plan-') || a.name.localeCompare(b.name, 'tr'))
+
+// Hazır düzenin kısa adresi: düzen güncellenince aynı bağlantı yeni halini açar
+export const planLink = (id) => window.location.origin + window.location.pathname + '#room&plan=' + id
+export const linkedPlan = (hash) => {
+  const id = hash.match(/[&?]plan=([\w-]+)/)?.[1]
+  return id ? repoConfigs.find((c) => c.id === id.toLowerCase()) || { missing: id } : null
+}
 
 export async function loadRepoConfig(entry) {
   const res = await fetch(entry.url)

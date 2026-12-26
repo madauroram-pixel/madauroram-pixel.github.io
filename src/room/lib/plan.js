@@ -93,11 +93,11 @@ export function derive(plan) {
     },
   }
 
-  // Kapı kanadının süpürdüğü çeyrek daire: menteşe noktası + açıldığı yön
+  // Kapılar: menteşe noktası, kapalıyken uzandığı yön, açıldığı yön (bkz. doors.js)
   const swings = [
-    { id: 'roomDoor', label: 'Oda kapısı', zone: 'room', x: room.x1, z: roomDoor.z0, r: plan.roomDoor.w, sx: -1, sz: 1 },
-    { id: 'bathDoor', label: 'Banyo kapısı', zone: 'bath', x: bathDoor.x0, z: bath.z0, r: plan.bathDoor.w, sx: 1, sz: 1 },
-    { id: 'entryDoor', label: 'Giriş kapısı', zone: 'corridor', x: entryDoor.x0, z: 0, r: plan.entryDoor.w, sx: 1, sz: 1 },
+    { id: 'entryDoor', label: 'Giriş kapısı', x: entryDoor.x0, z: 0, r: plan.entryDoor.w, h: plan.entryDoor.h, shut: [1, 0], into: [0, 1], max: 88 },
+    { id: 'roomDoor', label: 'Oda kapısı', x: room.x1, z: roomDoor.z0, r: plan.roomDoor.w, h: plan.roomDoor.h, shut: [0, 1], into: [-1, 0], max: 84 },
+    { id: 'bathDoor', label: 'Banyo kapısı', x: bathDoor.x0, z: bath.z0, r: plan.bathDoor.w, h: plan.bathDoor.h, shut: [1, 0], into: [0, 1], max: 88 },
   ]
 
   return {
