@@ -9,6 +9,7 @@ import { useMemo, useRef, useState } from 'react'
 import { imageUrl, storeImage } from '../lib/assetStore'
 import { MODEL_ACCEPT } from '../lib/modelLoader'
 import { newId } from '../lib/store'
+import ColorField from './ColorField'
 import { Slider } from './Panels'
 
 const repoImages = Object.entries(
@@ -154,10 +155,7 @@ export default function AssetStudio({ custom, busy, onImportModels, onSaveCustom
       {template !== 'photoPanel' && (
         <Slider label="Derinlik" value={size.d} min={0.03} max={1.6} onChange={(d) => setSize((s) => ({ ...s, d }))} />
       )}
-      <label className="rm-field rm-color">
-        <span>Gövde rengi</span>
-        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-      </label>
+      <ColorField label="Gövde rengi" value={color} onChange={setColor} />
       <input
         className="rm-input"
         value={name}

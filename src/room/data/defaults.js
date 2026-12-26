@@ -64,7 +64,15 @@ export const DEFAULT_PLAN = {
 
   // Renkler. accentSide: 'none' | 'z1' (kanepe) | 'z0' (yatak) | 'window' | 'door'
   // roomDoor boşsa oda kapısı ahşap kalır.
-  finish: { roomWall: '#bcd9d4', accentWall: '#8f9d8b', accentSide: 'none', roomDoor: '' },
+  // ceiling, crown: yatak odasının tavanı ve kartonpiyeri (ortadaki göbek dahil)
+  finish: {
+    roomWall: '#bcd9d4',
+    accentWall: '#8f9d8b',
+    accentSide: 'none',
+    roomDoor: '',
+    ceiling: '#f8f6f1',
+    crown: '#f6f3ec',
+  },
 }
 
 export const PALETTE = {

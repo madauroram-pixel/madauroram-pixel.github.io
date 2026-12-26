@@ -7,6 +7,7 @@ import { conflictText } from '../lib/fit'
 import { PHOTO_BASED } from '../lib/plan'
 import { DEFAULT_PLAN } from '../data/defaults'
 import { PLAIN_FIELDS, SIZES } from '../data/sizes'
+import ColorField from './ColorField'
 
 // --------------------------------------------------------------- küçük parçalar
 export function Slider({ label, value, min, max, step = 0.01, unit = 'cm', mul = 100, onChange }) {
@@ -730,14 +731,11 @@ export function LightsPanel({ items, settings, patchSettings, onUpdate, onSelect
               onChange={(v) => onUpdate(i.id, { light: { ...i.light, y: v } })}
             />
           )}
-          <label className="rm-field rm-color">
-            <span>Işık rengi</span>
-            <input
-              type="color"
-              value={i.light.color || '#ffd9a0'}
-              onChange={(e) => onUpdate(i.id, { light: { ...i.light, color: e.target.value } })}
-            />
-          </label>
+          <ColorField
+            label="Işık rengi"
+            value={i.light.color || '#ffd9a0'}
+            onChange={(c) => onUpdate(i.id, { light: { ...i.light, color: c } })}
+          />
         </div>
       ))}
     </div>
@@ -745,14 +743,24 @@ export function LightsPanel({ items, settings, patchSettings, onUpdate, onSelect
 }
 
 // ------------------------------------------------------------------- GÖRSEL
-export function LookPanel({ settings, patchSettings, plan, patchPlan }) {
+export function LookPanel({ settings, patchSettings, plan, patchPlan, onLookUp }) {
   const fin = plan.finish
   const setFin = (p) => patchPlan({ finish: { ...fin, ...p } })
+  const palette = [
+    { key: 'roomWall', label: 'Duvar', color: fin.roomWall },
+    fin.accentSide !== 'none' && { key: 'accentWall', label: 'Vurgu', color: fin.accentWall },
+    { key: 'ceiling', label: 'Tavan', color: fin.ceiling },
+    { key: 'crown', label: 'Kartonpiyer', color: fin.crown },
+    fin.roomDoor && { key: 'roomDoor', label: 'Kapı', color: fin.roomDoor },
+  ].filter(Boolean)
   const color = (label, key) => (
-    <label className="rm-field rm-color">
-      <span>{label}</span>
-      <input type="color" value={fin[key] || '#f1ece3'} onChange={(e) => setFin({ [key]: e.target.value })} />
-    </label>
+    <ColorField
+      label={label}
+      value={fin[key] || '#f1ece3'}
+      onChange={(c) => setFin({ [key]: c })}
+      palette={palette.filter((p) => p.key !== key)}
+      base={DEFAULT_PLAN.finish[key]}
+    />
   )
   return (
     <div className="rm-stack">
@@ -771,6 +779,16 @@ export function LookPanel({ settings, patchSettings, plan, patchPlan }) {
           { value: 'door', label: 'Kapı' },
         ]}
       />
+      {onLookUp && (
+        <div className="rm-paint-note">
+          <p className="rm-note small">Üstten bakarken tavan ve kartonpiyer (tavan kenarı) görünmez.</p>
+          <button className="rm-btn small" onClick={onLookUp}>
+            👀 Tavana bak
+          </button>
+        </div>
+      )}
+      {color('Tavan', 'ceiling')}
+      {color('Kartonpiyer', 'crown')}
       <Switch
         label="Oda kapısını boya"
         checked={!!fin.roomDoor}

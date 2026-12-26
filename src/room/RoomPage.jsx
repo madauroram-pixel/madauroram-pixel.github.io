@@ -38,6 +38,7 @@ import { ItemsPanel, LightsPanel, LookPanel, MeasuresPanel, Segmented, turn } fr
 import AssetStudio from './ui/AssetStudio'
 import ConfigPanel from './ui/ConfigPanel'
 import EditBar from './ui/EditBar'
+import WalkStick from './ui/WalkStick'
 import './room.css'
 
 const TABS = [
@@ -66,6 +67,7 @@ const fmtClock = (t) => {
 const round3 = (v) => Math.round(v * 1000) / 1000
 const CEILING_LAMPS = ['domeLight', 'pendantLamp', 'stemLamp', 'pendantGlobe', 'rattanPendant', 'hangingPlant']
 const UNDO_LIMIT = 60
+const COARSE = window.matchMedia('(pointer: coarse)').matches
 
 export default function RoomPage({ onOpenMonths }) {
   const canvasRef = useRef(null)
@@ -159,7 +161,8 @@ export default function RoomPage({ onOpenMonths }) {
     (p) =>
       patch((l) => {
         const next = normalizePlan({ ...l.plan, ...p })
-        return { ...l, plan: next, items: reflowItems(l.items, l.plan, next) }
+        const paintOnly = Object.keys(p).every((k) => k === 'finish')
+        return { ...l, plan: next, items: paintOnly ? l.items : reflowItems(l.items, l.plan, next) }
       }),
     [patch]
   )
@@ -479,7 +482,7 @@ export default function RoomPage({ onOpenMonths }) {
       clock.last = performance.now()
       e.setPlan(plan)
     }
-    const wait = e.shell ? clock.last + 260 - performance.now() : 0
+    const wait = e.shell && !e.sameShape(plan) ? clock.last + 260 - performance.now() : 0
     if (wait <= 0) run()
     else clock.timer = setTimeout(run, wait)
   }, [plan])
@@ -641,26 +644,6 @@ export default function RoomPage({ onOpenMonths }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [drawer, editing, endEdit, startEdit, walk])
-
-  const joystick = useRef(null)
-  const onStick = (ev) => {
-    const e = engineRef.current
-    if (!e) return
-    ev.stopPropagation()
-    const r = joystick.current.getBoundingClientRect()
-    const t = ev.touches?.[0] || ev
-    const dx = (t.clientX - (r.left + r.width / 2)) / (r.width / 2)
-    const dy = (t.clientY - (r.top + r.height / 2)) / (r.height / 2)
-    e.move.s = Math.abs(dx) > 0.25 ? Math.sign(dx) : 0
-    e.move.f = Math.abs(dy) > 0.25 ? -Math.sign(dy) : 0
-  }
-  const stopStick = () => {
-    const e = engineRef.current
-    if (e) {
-      e.move.f = 0
-      e.move.s = 0
-    }
-  }
 
   useEffect(() => {
     if (!drawer) return
@@ -827,17 +810,11 @@ export default function RoomPage({ onOpenMonths }) {
           <div className="room-walk-hint">
             {locked
               ? 'Fare ile bak · W A S D ile yürü · ESC ile fareyi bırak'
-              : 'Sürükleyerek ya da tıklayıp fareyle bak · W A S D ile yürü'}
+              : COARSE
+                ? 'Çubukla yürü, öteki parmağınla etrafa bak'
+                : 'Sürükleyerek ya da tıklayıp fareyle bak · W A S D ile yürü'}
           </div>
-          <div
-            className="room-stick"
-            ref={joystick}
-            onTouchStart={onStick}
-            onTouchMove={onStick}
-            onTouchEnd={stopStick}
-          >
-            <span />
-          </div>
+          <WalkStick onMove={(f, s) => engineRef.current?.setMove(f, s)} />
           <button className="rm-chip room-walk-exit" onClick={() => patchSettings({ view: 'orbit' })}>
             ✕ Çık
           </button>
@@ -916,6 +893,7 @@ export default function RoomPage({ onOpenMonths }) {
                   patchSettings={patchSettings}
                   plan={plan}
                   patchPlan={patchPlan}
+                  onLookUp={walk ? null : () => engineRef.current?.focus('ceiling')}
                 />
               )}
               {tab === 'studio' && (

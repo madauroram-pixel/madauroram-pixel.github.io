@@ -17,6 +17,7 @@
 // ---------------------------------------------------------------------------
 import { DEFAULT_ITEMS, DEFAULT_PLAN, DEFAULT_SETTINGS } from '../data/defaults'
 import { getAsset, putAsset, storeImage } from './assetStore'
+import { parseColor } from './color'
 import { isLegacyPlan, migrateLegacy } from './plan'
 
 export const CONFIG_FORMAT = 'odamiz-config'
@@ -49,7 +50,15 @@ function mergeShape(base, input) {
 // 30 m'den büyük duvar bozuk veridir; sayfayı kilitlemesin
 const capNumbers = (v) =>
   typeof v === 'number' ? Math.min(30, Math.max(-30, v)) : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, capNumbers(x)])) : v
-export const normalizePlan = (plan) => capNumbers(mergeShape(DEFAULT_PLAN, plan || {}))
+// Boyalar: tanınmayan renk varsayılana döner. roomDoor boşsa kapı ahşap kalır.
+const cleanFinish = (f) =>
+  Object.fromEntries(
+    Object.entries(f).map(([k, v]) => [k, k === 'accentSide' || v === '' ? v : parseColor(v) || DEFAULT_PLAN.finish[k]])
+  )
+export const normalizePlan = (plan) => {
+  const next = capNumbers(mergeShape(DEFAULT_PLAN, plan || {}))
+  return { ...next, finish: cleanFinish(next.finish) }
+}
 export const normalizeSettings = (s) => ({ ...mergeShape(DEFAULT_SETTINGS, s || {}), view: 'orbit' })
 
 const MAX_ITEMS = 400
@@ -146,11 +155,17 @@ export function normalizeConfig(raw) {
   }
 }
 
+const LATE_PAINTS = ['ceiling', 'crown']
+
 // Yerleşimin parmak izi: kaydedildikten sonra duvar ya da eşya değişti mi?
 // Saat, ışık düğmesi gibi görünüm ayarları değişiklik sayılmaz.
 export function fingerprint({ plan, items }) {
+  // Sonradan eklenen boyalar ilk rengindeyken yazılmaz: eski kayıtlar durduk
+  // yerde "değişti" görünmesin.
+  const finish = plan?.finish && { ...plan.finish }
+  LATE_PAINTS.forEach((k) => finish?.[k] === DEFAULT_PLAN.finish[k] && delete finish[k])
   const text = JSON.stringify([
-    plan,
+    finish ? { ...plan, finish } : plan,
     items.map((i) => [i.id, i.type, i.name, i.pos, i.rot || 0, i.scale ?? 1, i.params || 0, !!i.hidden, i.light ? [i.light.color, i.light.intensity] : 0]),
   ])
   let h = 5381

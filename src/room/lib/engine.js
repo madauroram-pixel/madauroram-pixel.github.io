@@ -97,7 +97,6 @@ export class RoomEngine {
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.07
-    this.controls.maxPolarAngle = Math.PI * 0.495
     this.controls.minDistance = 0.6
     this.controls.maxDistance = 24
     this.controls.target.set(-1.5, 0.6, 3.4)
@@ -228,10 +227,21 @@ export class RoomEngine {
   }
 
   // ------------------------------------------------------------- lifecycle
+  // Boya dışında aynı mı? Öyleyse duvarlar yeniden kurulmaz, renk sürüklerken akar.
+  sameShape(plan) {
+    const shape = (p) => JSON.stringify({ ...p, finish: [p.finish.accentSide, !!p.finish.roomDoor] })
+    return !!this.shell && shape(this.plan) === shape(plan)
+  }
+
   setPlan(plan) {
-    const same = this.plan && JSON.stringify(this.plan) === JSON.stringify(plan)
+    const same = this.sameShape(plan)
     this.plan = plan
-    if (same && this.shell) return
+    if (same) {
+      applyFinish(this.M, plan)
+      this.reflectionDirty = true
+      this.invalidate()
+      return
+    }
     if (this.shell) {
       this.scene.remove(this.shell.group)
       disposeObject(this.shell.group)
@@ -670,13 +680,33 @@ export class RoomEngine {
   setCamera(cam) {
     if (!cam?.pos || !cam?.target) return
     this.flyTo = null
+    this.lookUp = false
     this.camera.position.fromArray(cam.pos)
     this.controls.target.fromArray(cam.target)
-    this.controls.update()
+    this._updateControls()
     this.invalidate()
   }
 
+  // Kamera ufkun altına inmez; yalnızca tavana bakarken yere kadar inebilir.
+  // Sınırın dışında kaldıysa aniden çekilmez, geri dönülebilir ama ileri gidilmez.
+  _updateControls() {
+    const c = this.controls
+    const v = this.camera.position.clone().sub(c.target)
+    const angle = (y) => Math.acos(THREE.MathUtils.clamp(y / (v.length() || 1), -1, 1))
+    const limit = this.lookUp ? angle(0.3 - c.target.y) : Math.PI * 0.495
+    c.maxPolarAngle = Math.max(limit, angle(v.y))
+    c.update()
+  }
+
+  // Yürüme: f ileri, s sağa; boyu 1'i geçmeyen değer hız oranıdır
+  setMove(f, s) {
+    this.move.f = f
+    this.move.s = s
+  }
+
   _setView(view) {
+    this.lookDrag = null
+    this.setMove(0, 0)
     if (view === 'walk') {
       this.flyTo = null
       this.controls.enabled = false
@@ -719,11 +749,16 @@ export class RoomEngine {
         [d.room.x1 - 0.35, 1.6, d.room.z0 + 1.15],
         [d.room.x0 + 0.6, 1.0, rcz + 0.25],
       ],
+      ceiling: [
+        [d.room.x1 - 0.5, 1.0, d.room.z0 + 0.6],
+        [rcx - 0.35, d.H - 0.15, rcz + 0.5],
+      ],
     }
     const p = P[preset] || P.top
     const pos = new THREE.Vector3(...p[0])
     const target = new THREE.Vector3(...p[1])
-    if (preset !== 'inside') {
+    this.lookUp = preset === 'ceiling'
+    if (preset !== 'inside' && !this.lookUp) {
       const k = preset === 'top' ? this.back || 1 : Math.max(1, (this.back || 1) * 0.8)
       pos.sub(target).multiplyScalar(k).add(target)
     }
@@ -744,6 +779,7 @@ export class RoomEngine {
   focusItem(id) {
     const e = this.entries.get(id)
     if (!e) return
+    this.lookUp = false
     const box = new THREE.Box3().setFromObject(e.group)
     const c = box.getCenter(new THREE.Vector3())
     const r = Math.max(1.4, box.getSize(new THREE.Vector3()).length() * 1.2)
@@ -769,7 +805,10 @@ export class RoomEngine {
     this.onDown = (ev) => {
       this.invalidate()
       if (this._walking()) {
-        this.lookDrag = { x: ev.clientX, y: ev.clientY }
+        // Bakan parmak tektir: ikinci parmak kamerayı kendine çekip zıplatmasın.
+        // isPrimary = ekranda başka parmak yok, yani eskisi çoktan kalkmış.
+        if (this.lookDrag && !ev.isPrimary) return
+        this.lookDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }
         return
       }
       this.touches.add(ev.pointerId)
@@ -779,7 +818,7 @@ export class RoomEngine {
         this.downPos = null
         return
       }
-      this.downPos = { x: ev.clientX, y: ev.clientY, t: performance.now() }
+      this.downPos = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now() }
       if (!this.editing || ev.button !== 0) return
       const hit = this._pick(ev)
       // Dokunmatikte yalnızca seçili eşya sürüklenir; başka yere değen parmak
@@ -807,15 +846,17 @@ export class RoomEngine {
         if (this.pointerLocked) {
           this.yaw -= ev.movementX * 0.0022
           this.pitch = THREE.MathUtils.clamp(this.pitch - ev.movementY * 0.0022, -1.2, 1.2)
-        } else if (this.lookDrag) {
-          // kilitlenemeyen fare ya da dokunmatik: sürükleyerek bak
+        } else if (this.lookDrag?.id === ev.pointerId) {
+          // kilitlenemeyen fare ya da dokunmatik: sürükleyerek bak. Yürüme
+          // çubuğundaki parmağın hareketi de buraya düşer, o sayılmaz.
           this.yaw -= (ev.clientX - this.lookDrag.x) * 0.004
           this.pitch = THREE.MathUtils.clamp(this.pitch - (ev.clientY - this.lookDrag.y) * 0.004, -1.2, 1.2)
-          this.lookDrag = { x: ev.clientX, y: ev.clientY }
+          this.lookDrag.x = ev.clientX
+          this.lookDrag.y = ev.clientY
         }
         return
       }
-      if (!this.dragging || !this.downPos) return
+      if (!this.dragging || this.downPos?.id !== ev.pointerId) return
       // tıklarken titreyen el eşyayı kaydırmasın
       if (!this.dragging.moved && Math.hypot(ev.clientX - this.downPos.x, ev.clientY - this.downPos.y) < tapSlop(ev)) return
       this._toNDC(ev)
@@ -856,13 +897,16 @@ export class RoomEngine {
     }
     this.onCancel = (ev) => {
       this.touches.delete(ev.pointerId)
-      this.lookDrag = null
+      if (this.lookDrag?.id === ev.pointerId) this.lookDrag = null
+      if (this.downPos?.id !== ev.pointerId) return
       this.downPos = null
       this._cancelDrag()
     }
     this.onUp = (ev) => {
       this.touches.delete(ev.pointerId)
-      this.lookDrag = null
+      if (this.lookDrag?.id === ev.pointerId) this.lookDrag = null
+      // başka bir parmak (düğmeye basan gibi) süren işi bitirmesin
+      if (this.downPos?.id !== ev.pointerId) return
       if (this.dragging) {
         const { id, moved } = this.dragging
         const e = this.entries.get(id)
@@ -871,7 +915,7 @@ export class RoomEngine {
         }
         this.dragging = null
         this.controls.enabled = !this._walking()
-      } else if (this.downPos && !this._walking()) {
+      } else if (!this._walking()) {
         const moved = Math.hypot(ev.clientX - this.downPos.x, ev.clientY - this.downPos.y)
         const quick = performance.now() - this.downPos.t < TAP_MS
         if (quick && moved < tapSlop(ev) && ev.target === c && ev.button === 0) {
@@ -997,7 +1041,8 @@ export class RoomEngine {
     // +z'ye bakarken sağ taraf -x
     const dir = new THREE.Vector3(fx * this.move.f - fz * this.move.s, 0, fz * this.move.f + fx * this.move.s)
     if (dir.lengthSq() > 0) {
-      dir.normalize().multiplyScalar(speed)
+      if (dir.lengthSq() > 1) dir.normalize()
+      dir.multiplyScalar(speed)
       const nx = this.walkPos.x + dir.x
       const nz = this.walkPos.z + dir.z
       if (this._canStand(nx, this.walkPos.z)) this.walkPos.x = nx
@@ -1074,7 +1119,7 @@ export class RoomEngine {
     }
 
     if (s.view === 'walk') this._stepWalk(Math.min(0.05, dt))
-    else this.controls.update()
+    else this._updateControls()
 
     this._applyCeiling()
     const state = this.lighting.update(s, dt)

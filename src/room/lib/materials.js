@@ -55,6 +55,8 @@ export function makeMaterials(plan) {
     ceiling: std({ color: 0xf8f6f1, roughness: 1 }),
     ceilingBath: std({ color: 0xf3efe6, roughness: 1 }),
     trim: std({ color: 0xf6f3ec, roughness: 0.75 }),
+    ceilingRoom: std({ color: 0xf8f6f1, roughness: 1 }),
+    crownRoom: std({ color: 0xf6f3ec, roughness: 0.75 }),
     skirtWood: std({ color: 0xb98a5c, roughness: 0.5 }),
     skirtHall: std({ color: 0xe9dfca, roughness: 0.45 }),
     floorTile: std({ ...corTile, color: 0xffeed4, roughness: 0.5, metalness: 0.02, bumpScale: 0.012 }),
@@ -154,6 +156,8 @@ export function applyFinish(M, plan) {
   M.wallRoom.color.set(f.roomWall)
   M.wallAccent.color.set(f.accentWall)
   if (f.roomDoor) M.doorPainted.color.set(f.roomDoor)
+  M.ceilingRoom.color.set(f.ceiling)
+  M.crownRoom.color.set(f.crown)
 }
 
 export function disposeMaterials(M) {

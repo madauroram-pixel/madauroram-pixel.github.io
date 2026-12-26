@@ -86,7 +86,8 @@ değmediği yerler fotoğrafların perspektifinden hesaplandı.
 
 - **Sürükle / iki parmak**: etrafında dön, yakınlaş.
 - **İçinde gez**: birinci şahıs. Bilgisayarda `W A S D`, tıklayıp fareyle ya da
-  sürükleyerek bak; telefonda soldaki yuvarlak çubukla yürü.
+  sürükleyerek bak; telefonda soldaki yuvarlak çubukla yürü,
+  öteki parmakla aynı anda etrafa bak. Çubuğu ne kadar itersen o kadar hızlı.
 - **Ölçüler** düğmesi duvar, kolon ve pencere ölçülerini sahnede gösterir. Kolonlar
   turuncu. Başında `≈` olan ölçü metreyle değil fotoğraftan geldi.
 - Alttaki **saat kaydıracı** gündüzü/geceyi değiştirir. Hava kararınca lambalar
@@ -238,6 +239,12 @@ sınır derdi yok; GitHub Pages sınırı yayımlanan site için 1 GB, trafik i�
 **Düzenler > Hazır düzenler** içinde King ve Queen olarak durur; **Odanın şu anki
 hali** ile geri dönülür. Renkler düzenin parçasıdır (`plan.finish`), Görsel
 sekmesinden değişir.
+
+**Boya:** Görsel sekmesinde oda duvarları, vurgu duvarı, tavan, kartonpiyer (ortadaki
+göbek dahil) ve kapı ayrı ayrı boyanır. Her rengin yanında HEX kodu yazar: 📋 kopyalar,
+kutuya yapıştırınca uygulanır (`161,192,140` gibi RGB de olur). Tavan üstten bakarken
+gizlidir, **Tavana bak** içeriye çevirir. Yeni bir boya alanı eklenirse
+`configs.js` içindeki `LATE_PAINTS` listesine de yaz, yoksa eski kayıtlar değişmiş görünür.
 
 Yerleşim mantığı: yatak başı kanepe duvarında, 102 cm'lik kolona ortalı. Başlık paneli
 kolonu sardığı için 8 cm'lik çıkıntı kayboluyor. TV tam karşıda, duvara düz asılı.

@@ -164,7 +164,7 @@ function shadeStrip(quads) {
 // Bir bölgenin iç çizgisini gezip süpürgelik, kartonpiyer ve kararmaları kurar.
 // cuts: kesit görünümünde o duvarla birlikte gizlenecek parçaların yönü.
 function trimZone(M, out, segs, opts) {
-  const { H, base, crown, skirtMat, gaps = {}, cuts = {}, shade = 0.3 } = opts
+  const { H, base, crown, skirtMat, crownMat = M.trim, gaps = {}, cuts = {}, shade = 0.3 } = opts
   const n = segs.length
   segs.forEach((seg, i) => {
     const prev = segs[(i + n - 1) % n]
@@ -212,7 +212,7 @@ function trimZone(M, out, segs, opts) {
       if (c < len - 0.02) runs.push([c, len])
       runs.forEach((r) => put(low, sweep(seg, prev, next, skirtProfile(base), r), skirtMat))
     }
-    if (crown > 0) put(holder(true), sweep(seg, prev, next, crownProfile(H, crown)), M.trim)
+    if (crown > 0) put(holder(true), sweep(seg, prev, next, crownProfile(H, crown)), crownMat)
 
     if (shade > 0) {
       // zemin boyunca
@@ -502,7 +502,7 @@ function addSlabs(out, rect, floorMat, ceilMat, H, opts = {}) {
 }
 
 // plaster ceiling rose, like the one over the corridor light
-function ceilingRose(M, x, z, H, r = 0.46) {
+function ceilingRose(mat, x, z, H, r = 0.46) {
   const pts = [
     [0, -0.03],
     [0.16, -0.028],
@@ -515,7 +515,7 @@ function ceilingRose(M, x, z, H, r = 0.46) {
     [1, -0.008],
     [1, 0],
   ].map(([k, y]) => new THREE.Vector2(k * r, y))
-  const m = mesh(new THREE.LatheGeometry(pts, 56), M.trim, false, true)
+  const m = mesh(new THREE.LatheGeometry(pts, 56), mat, false, true)
   m.position.set(x, H, z)
   return m
 }
@@ -541,7 +541,7 @@ export function buildShell(plan, M) {
 
   // ---------------------------------------------------------------- floors
   addSlabs(out, corridor, M.floorTile, M.ceiling, H, { roofY: H, floorScale: TILE_HALL })
-  addSlabs(out, room, M.floorWood, M.ceiling, H, { roofY: H, floorScale: 1.4, stretch: 2 })
+  addSlabs(out, room, M.floorWood, M.ceilingRoom, H, { roofY: H, floorScale: 1.4, stretch: 2 })
   ;[bath, niche, alcove].forEach((r) =>
     addSlabs(out, r, M.floorBath, M.ceilingBath, bathH, { roofY: H, floorScale: TILE_BATH })
   )
@@ -560,8 +560,8 @@ export function buildShell(plan, M) {
   // --------------------------------------------------------------- ceiling
   // Tavan gizlendiğinde kartonpiyer göbekleri de gizlensin.
   ;[
-    ceilingRose(M, 0.02, corridor.z1 * 0.45, H, 0.26),
-    ceilingRose(M, (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2, H, 0.26),
+    ceilingRose(M.trim, 0.02, corridor.z1 * 0.45, H, 0.26),
+    ceilingRose(M.crownRoom, (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2, H, 0.26),
   ].forEach((r) => {
     out.group.add(r)
     out.ceilings.push(r)
@@ -811,14 +811,14 @@ export function buildShell(plan, M) {
   })
   // kartonpiyer pencere duvarında öne çıkıp perdelik oluyor
   const pelmet = plan.trim.pelmet || 0
-  trimZone(M, out, outlines(d, pelmet).room, { H, base: 0, crown: plan.trim.crown, shade: 0, cuts: roomCuts })
+  trimZone(M, out, outlines(d, pelmet).room, { H, base: 0, crown: plan.trim.crown, crownMat: M.crownRoom, shade: 0, cuts: roomCuts })
   if (pelmet > 0.03 && plan.trim.crown > 0) {
     const g = new THREE.Group()
     g.position.set(room.x0 + pelmet - 0.008, H - plan.trim.crown / 2, d.window.z)
     g.userData.cutNormal = V(1, 0)
     g.userData.ceil = true
     const len = room.z1 - room.z0
-    const back = boxMesh(0.016, plan.trim.crown, len, M.trim, false, true)
+    const back = boxMesh(0.016, plan.trim.crown, len, M.crownRoom, false, true)
     back.position.z = (room.z0 + room.z1) / 2 - d.window.z
     g.add(back)
     // perde rayı
