@@ -41,9 +41,9 @@ export function mergeGroup(root) {
     pieces(o).forEach(({ geometry, material }) => {
       geometry.applyMatrix4(relative)
       const attrs = Object.keys(geometry.attributes).sort().join()
-      const key = [material.uuid, o.castShadow, o.receiveShadow, !!geometry.index, attrs].join('|')
+      const key = [material.uuid, o.castShadow, o.receiveShadow, !!geometry.index, attrs, !!o.userData.noBox].join('|')
       if (!buckets.has(key)) {
-        buckets.set(key, { material, cast: o.castShadow, receive: o.receiveShadow, list: [] })
+        buckets.set(key, { material, cast: o.castShadow, receive: o.receiveShadow, noBox: o.userData.noBox, list: [] })
       }
       buckets.get(key).list.push(geometry)
     })
@@ -55,12 +55,13 @@ export function mergeGroup(root) {
     o.geometry.dispose()
   })
 
-  buckets.forEach(({ material, cast, receive, list }) => {
+  buckets.forEach(({ material, cast, receive, noBox, list }) => {
     const geometry = list.length > 1 ? mergeGeometries(list, false) : list[0]
     if (list.length > 1) list.forEach((g) => g.dispose())
     const mesh = new THREE.Mesh(geometry, material)
     mesh.castShadow = cast
     mesh.receiveShadow = receive
+    if (noBox) mesh.userData.noBox = true
     root.add(mesh)
   })
 

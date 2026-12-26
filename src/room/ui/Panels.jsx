@@ -355,7 +355,7 @@ function SizeEditor({ item, onResize }) {
     </>
   )
 }
-const defOf = (def, key) => def.fields.find((f) => f[0] === key)?.[4]
+const defOf = (def, key) => def.fields.find((f) => f[0] === key)?.[4] ?? 0
 
 function PlaceEditor({ item, info, onMove }) {
   const side = Object.fromEntries(info.sides.map((s) => [s.side, s]))

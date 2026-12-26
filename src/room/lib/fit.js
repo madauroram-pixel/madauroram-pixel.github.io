@@ -51,6 +51,7 @@ export const WALL_HUNG = new Set([
   'jewelryBoard',
   'towelRadiator',
   'waterHeater',
+  'heaterCabinet',
   'archUpper',
   'archMirror',
 ])
@@ -72,9 +73,11 @@ export const restsOn = (a, b) =>
 
 // Masanın altına giren kasa, koli, çekmece çakışma değil
 const underTable = (type, f, table, tf) => TABLES.has(table) && !TABLES.has(type) && f.y0 < 0.05 && f.y1 < tf.y1 - 0.08
-// Birlikte tasarlanmış çiftler: ayna dolabı tezgâhın üstünde, başlık yatağın arkasında
+// Birlikte tasarlanmış çiftler: ayna dolabı tezgâhın üstünde, başlık yatağın arkasında,
+// termosifon dolabının içinde
 const PAIRS = [
   ['vanitySink', 'mirrorCabinet'],
+  ['waterHeater', 'heaterCabinet'],
   ['headboardPanel', 'bed'],
   ['headboardPanel', 'bedQueen'],
   ['headboardPanel', 'bedKing'],

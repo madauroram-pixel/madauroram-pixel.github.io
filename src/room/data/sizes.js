@@ -136,6 +136,13 @@ export const SIZES = {
       ['80 L', { h: 0.805 }],
     ],
   },
+  heaterCabinet: {
+    fields: box(0.71, 0.83, 0.5),
+    presets: [
+      ['Kapaklar kapalı', { open: 0 }],
+      ['Kapaklar açık', { open: 1 }],
+    ],
+  },
   towelRadiator: { fields: [W(0.3, 0.8, 0.5), H(0.5, 1.6, 0.9)] },
 }
 

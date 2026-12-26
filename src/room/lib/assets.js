@@ -1325,27 +1325,6 @@ export const ASSETS = {
     },
   },
 
-  washingMachine: {
-    label: 'Çamaşır makinesi',
-    icon: '🧺',
-    zone: 'bath',
-    build(M, p = {}) {
-      const w = p.w ?? 0.6
-      const h = p.h ?? 0.85
-      const d = p.d ?? 0.6
-      const g = new THREE.Group()
-      g.add(at(B(w, h, d, M.plasticWhite), 0, h / 2, 0))
-      const door = mesh(new THREE.CylinderGeometry(w * 0.3, w * 0.3, 0.04, 28), M.plasticWhite)
-      door.rotation.x = Math.PI / 2
-      g.add(at(door, 0, h * 0.5, d / 2 + 0.02))
-      const glass = mesh(new THREE.CylinderGeometry(w * 0.22, w * 0.22, 0.03, 28), M.glass, false, false)
-      glass.rotation.x = Math.PI / 2
-      g.add(at(glass, 0, h * 0.5, d / 2 + 0.03))
-      g.add(at(B(w - 0.06, 0.1, 0.02, M.plasticWhite), 0, h - 0.08, d / 2 + 0.005))
-      return g
-    },
-  },
-
   // ======================================================== STÜDYO
   // Fotoğraftan üretilen eşyalar.
   photoBox: {

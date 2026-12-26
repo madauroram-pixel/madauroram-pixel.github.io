@@ -312,6 +312,19 @@ anki hali dışındaki bütün düzenlerde klima orada (`x -5.275, y 2.15`). Ön
 raf koyma: bu yüzden King, Queen ve Pencere Altı'nda başucu sarkıtları abajura döndü, Yaşam'da
 yüksek raf 120 cm'ye kısaldı. Plan - 1'de çiçek tablosu kolona taşındı.
 
+### Banyo köşesi: makine, termosifon, ısıtıcı
+
+Odanın şu anki hali dışındaki bütün düzenlerde aynı. Kolon ile lavabo arası 72 cm; ortasında
+60 × 55 × 84,5 cm çamaşır makinesi (arkasında 5 cm hortum payı), üstünde kapaklı, altı açık
+dolap (71 × 50 × 83 cm, altı yerden 122), içinde 65 litrelik termosifon. Xiaomi ısıtıcı
+desenli duvarın önünde, kolonun yanında; banyo kapısı bu yüzden 74 derecede duruyor.
+
+- Termosifonun altı yerden 135 cm: makinenin üstüyle arası 50,5 cm (kılavuz en az 50 ister),
+  tavana 4 cm kalır. Tavan ölçüsü (207) fotoğraftan, montajdan önce ölçülmeli.
+- Eski banyo dolabı ve üstündeki tablo kalktı, havlu kapının yanındaki dar duvara geçti.
+- `heaterCabinet` eşyasında kapaklar Ölçü bölümünden açılıp kapanır (`open`). Açık kapak
+  yer kaplıyor sayılmaz (`noBox`).
+
 ### Yaşam Odamız (hazır tasarım)
 
 Her şeyin tek odada yaşandığı sıkı yerleşim. Yatak nişini bölücü küp raf ayırıyor, nişin
