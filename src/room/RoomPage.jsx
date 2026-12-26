@@ -735,6 +735,7 @@ export default function RoomPage({ onOpenMonths }) {
             className={'rm-chip' + (walk ? ' on' : '')}
             onClick={() => {
               endEdit()
+              if (COARSE && !walk) setDrawer(false) // telefonda panel çubuğun üstünü örtüyor
               patchSettings({ view: walk ? 'orbit' : 'walk' })
             }}
             title="Odanın içinde yürü"
